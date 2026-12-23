@@ -16,6 +16,9 @@
  *             w <notches> <x> <y>        wheel, positive away from the user
  *             h <notches> <x> <y>        horizontal wheel, positive to the right
  *             k <scancode> <extended> <down>
+ *             s                          a picture of the session, in SHOT_PATH
+ *             n <w> <h>                  put up the notice in NOTICE_PATH,
+ *                                        w x h XRGB; 0 0 takes it down
  *             q                          end the session
  *
  *   fd 4  what happens, one a line:
@@ -27,6 +30,11 @@
  *             POINTER <x> <y>               the server moved the pointer
  *             SESSION                       the server has logged the user
  *                                           on (see sc_session)
+ *             SHOT <w> <h> <x> <y>          the picture is there, XRGB; (x, y) is
+ *                                           its place on the screen. 0 0 0 0:
+ *                                           nothing drawn since the last one,
+ *                                           or none to be had
+ *             NOTICE <0|1>                  the notice is down, or up
  *             ERROR <class> <name> <text>   could not connect; class is one
  *                                           of auth, unreachable, refused,
  *                                           tls, display, other
@@ -139,6 +147,8 @@ typedef struct {
 	pthread_mutex_t lock;
 	bool quit;
 	unsigned frames; /* frames FreeRDP drew, for the statistics */
+	unsigned shot;   /* frames at the last picture taken */
+	bool shot_taken;
 } scContext;
 
 /* paint_depth is how deep this thread is in BeginPaint. FreeRDP also calls
@@ -537,6 +547,91 @@ static const char* end_reason(freerdp* instance)
 
 /* ── Input ───────────────────────────────────────────────────────────────── */
 
+/* ── A viewer ────────────────────────────────────────────────────────────── */
+
+/* The kiosk asks for a picture at a time, and puts the notice up before the
+ * first (internal/ui/view.go). The files are in memory, the kiosk's own. */
+#define SHOT_PATH "/run/sc-shot"
+#define NOTICE_PATH "/run/sc-notice"
+
+static bool write_all(int fd, const uint8_t* p, size_t n)
+{
+	while (n > 0) {
+		ssize_t w = write(fd, p, n);
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0)
+			return false;
+		p += w;
+		n -= (size_t)w;
+	}
+	return true;
+}
+
+static void shot(scContext* sc)
+{
+	int w = 0, h = 0, x = 0, y = 0;
+	uint8_t* copy = NULL;
+	pthread_mutex_lock(&sc->lock);
+	rdpGdi* gdi = sc->common.context.gdi;
+	if (gdi && gdi->primary_buffer && (!sc->shot_taken || sc->shot != sc->frames)) {
+		w = gdi->width;
+		h = gdi->height;
+		copy = malloc((size_t)w * h * 4);
+		for (int i = 0; copy && i < h; i++)
+			memcpy(copy + (size_t)i * w * 4, gdi->primary_buffer + (size_t)i * gdi->stride,
+			       (size_t)w * 4);
+		sc->shot = sc->frames;
+		sc->shot_taken = copy != NULL;
+	}
+	pthread_mutex_unlock(&sc->lock);
+	/* Written without the lock: the session goes on being drawn. */
+	bool ok = false;
+	if (copy) {
+		int fd = open(SHOT_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+		if (fd >= 0) {
+			ok = write_all(fd, copy, (size_t)w * h * 4);
+			close(fd);
+		}
+		free(copy);
+	}
+	if (!ok) {
+		say("SHOT 0 0 0 0");
+		return;
+	}
+	kms_origin(sc->kms, &x, &y);
+	say("SHOT %d %d %d %d", w, h, x, y);
+}
+
+static void notice(scContext* sc, int w, int h)
+{
+	uint32_t* p = NULL;
+	if (w > 0 && h > 0 && w <= 4096 && h <= 256) {
+		size_t n = (size_t)w * h * 4, got = 0;
+		int fd = open(NOTICE_PATH, O_RDONLY | O_CLOEXEC);
+		p = fd >= 0 ? malloc(n) : NULL;
+		while (p && got < n) {
+			ssize_t r = read(fd, (uint8_t*)p + got, n - got);
+			if (r < 0 && errno == EINTR)
+				continue;
+			if (r <= 0)
+				break;
+			got += (size_t)r;
+		}
+		if (fd >= 0)
+			close(fd);
+		if (got < n) {
+			free(p);
+			p = NULL;
+		}
+	}
+	kms_notice(sc->kms, p, p ? w : 0, p ? h : 0);
+	pthread_mutex_lock(&sc->lock);
+	sc->shot_taken = false; /* a new viewer gets a whole picture */
+	pthread_mutex_unlock(&sc->lock);
+	say("NOTICE %d", p != NULL);
+}
+
 struct input_args {
 	scContext* sc;
 	struct lines* lines;
@@ -637,6 +732,13 @@ static void* input(void* arg)
 			if (n == 3)
 				freerdp_input_send_keyboard_event_ex(in, p[2] != 0, FALSE,
 				                                     MAKE_RDP_SCANCODE(p[0], p[1]));
+			break;
+		case 's':
+			shot(sc);
+			break;
+		case 'n':
+			if (n == 2)
+				notice(sc, p[0], p[1]);
 			break;
 		case 'q':
 			sc->quit = true;

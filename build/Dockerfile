@@ -423,14 +423,16 @@ RUN set -e; chmod +x /usr/local/bin/select-firmware; \
 #
 # Wireless networks: wpa_supplicant joins them (WPA2/WPA3, personal and
 # enterprise), wpa_cli is how sc-net and the network dialog talk to it.
+#
+# dropbear is the SSH server the management panel opens (internal/manage).
 RUN apk add --no-cache alsa-utils alsa-lib \
         sfdisk dosfstools e2fsprogs grub grub-bios efibootmgr ca-certificates-bundle \
-        wpa_supplicant
+        wpa_supplicant dropbear
 COPY build/copy-bins.sh /usr/local/bin/copy-bins
 RUN set -e; chmod +x /usr/local/bin/copy-bins; \
     copy-bins /rootfs aplay arecord amixer alsactl \
         sfdisk mkfs.fat mkfs.ext4 grub-install grub-bios-setup grub-mkimage grub-probe grub-editenv \
-        efibootmgr wpa_supplicant wpa_cli; \
+        efibootmgr wpa_supplicant wpa_cli dropbear dropbearkey; \
     mkdir -p /rootfs/usr/share /rootfs/usr/lib /rootfs/etc/ssl/certs; \
     cp -a /usr/share/alsa /rootfs/usr/share/; \
     cp -a /usr/lib/grub /rootfs/usr/lib/; \
@@ -439,6 +441,7 @@ RUN set -e; chmod +x /usr/local/bin/copy-bins; \
 
 COPY --from=go-builder /out/simpleclient /rootfs/sbin/simpleclient
 COPY --from=rdp-builder /out/ /rootfs/
+RUN ln -s simpleclient /rootfs/sbin/sc-panel
 COPY build/init /rootfs/init
 COPY build/udhcpc-default.script /rootfs/usr/share/udhcpc/default.script
 COPY build/sc-install /rootfs/sbin/sc-install

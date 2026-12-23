@@ -86,6 +86,15 @@ func RestartForDriver() {
 // restartWhenIdle restarts for RestartForDriver if the kiosk is idle, and
 // reports whether it did. Callers must hold state.Mu.
 func restartWhenIdle(state *UIState) bool {
+	if state.updatePending && (state.Screen == ScreenDiscovery || state.Screen == ScreenAuto || state.Screen == ScreenModal) {
+		state.updatePending = false
+		state.Transition(ScreenDiscovery)
+		state.Power = PowerState{Focus: powerFocusCancel, Going: powerFocusRestart}
+		state.Transition(ScreenPower)
+		state.Dirty = true
+		time.AfterFunc(driverRestartDelay, restart)
+		return true
+	}
 	if !state.driverPending || (state.Screen != ScreenDiscovery && state.Screen != ScreenAuto) {
 		return false
 	}

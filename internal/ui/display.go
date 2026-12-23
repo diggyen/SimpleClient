@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"log"
+	"os"
 	"time"
 
 	"github.com/diggyen/SimpleClient/internal/bootenv"
@@ -56,6 +57,8 @@ const (
 // displayConfirmFor is how long the question waits for an answer.
 var displayConfirmFor = 20 * time.Second
 
+const displayRemoteFor = 2 * time.Minute
+
 // The boot environment and the displays; tests replace them. The driver is
 // tried again with power.go's retryGraphics.
 var (
@@ -84,11 +87,17 @@ func openDisplay(state *UIState, screen image.Rectangle) {
 // openDisplayConfirm asks whether to keep the resolution this boot is
 // trying. Callers must hold state.Mu.
 func openDisplayConfirm(state *UIState, now time.Time) {
+	wait := displayConfirmFor
+	// Set from the panel, it is to be answered there, by someone who has to
+	// log in again first.
+	if os.Remove(remoteTrial) == nil {
+		wait = displayRemoteFor
+	}
 	state.Display = DisplayState{
 		Confirm: true,
 		Mode:    state.Boot.Video,
-		Until:   now.Add(displayConfirmFor),
-		Left:    int(displayConfirmFor / time.Second),
+		Until:   now.Add(wait),
+		Left:    int(wait / time.Second),
 		Focus:   displayFocusKeep,
 	}
 	state.Transition(ScreenDiscovery)

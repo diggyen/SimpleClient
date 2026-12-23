@@ -235,6 +235,48 @@ const (
 	ButtonKeep
 	ButtonRevert
 
+	// Where sound goes, F12.
+	SoundTitle
+	SoundNote
+	SoundNone
+	SoundAuto
+	SoundMonitor // after an output a monitor with speakers is on
+	SoundPlugged // "%s" names the sockets with a plug in them
+	SoundNoPlug
+	SoundTesting
+	SoundTested
+	SoundFailed // "%s" is why
+	ButtonTest
+	ButtonKeepSound
+
+	// The kiosk's address on the server list, and what is wrong with a new
+	// account or port for the management panel.
+	BadgeNoAddr
+	BadgeStatic
+	PanelErrCurrent
+	PanelErrUser
+	PanelErrPassword // "%d" is how long it has to be
+	PanelErrAllow
+	PanelErrPort
+
+	// While someone views the screen from the panel.
+	ViewWatched
+	ViewControlled
+
+	// Answers to the panel.
+	RemoteBad
+	RemoteNoSession
+	RemoteNoDevice
+	RemoteDeviceBusy
+	RemoteDeviceStuck
+	RemoteSoundBusy
+	RemoteNoTrial
+	RemoteTrial
+	RemoteLive
+	RemoteNoUpdate
+	RemoteViewed  // "%s" is who
+	RemoteShutOut // "%s" is their address
+
 	numKeys // must stay last
 )
 
@@ -428,6 +470,41 @@ var catalogues = map[Lang]*catalogue{
 		ButtonApply:         "Apply",
 		ButtonKeep:          "Keep",
 		ButtonRevert:        "Go back",
+
+		SoundTitle:      "Sound output",
+		SoundNote:       "Play the test sound on each output until the speaker is heard, then save that one. Sessions use it from the next connection on.",
+		SoundNone:       "No sound hardware was found.",
+		SoundAuto:       "Automatic",
+		SoundMonitor:    "monitor with speakers",
+		SoundPlugged:    "Plugged in: %s",
+		SoundNoPlug:     "No plug detected in the sound sockets.",
+		SoundTesting:    "Playing the test sound...",
+		SoundTested:     "The test sound was sent. Heard nothing? Try the next output.",
+		SoundFailed:     "The test sound failed: %s",
+		ButtonTest:      "Play test",
+		ButtonKeepSound: "Save",
+
+		BadgeNoAddr:       "none",
+		BadgeStatic:       "static",
+		PanelErrCurrent:   "The password now is not that one.",
+		PanelErrUser:      "User name: small letters, digits, - and _, a letter first.",
+		PanelErrPassword:  "The password needs at least %d characters.",
+		PanelErrAllow:     "Networks are written like 192.168.1.0/24.",
+		PanelErrPort:      "The ports are two different numbers from 1 to 65535, and not one the kiosk uses itself.",
+		ViewWatched:       "Your screen is being viewed",
+		ViewControlled:    "Your screen is being viewed and controlled",
+		RemoteBad:         "The kiosk does not know this request.",
+		RemoteNoDevice:    "There is no such device.",
+		RemoteDeviceStuck: "The driver does not let go of the device. Restart the kiosk.",
+		RemoteSoundBusy:   "The session has the sound card open. End the session first.",
+		RemoteDeviceBusy:  "This driver cannot be restarted while the kiosk runs: it has the screen, a disk or other devices. Restart the kiosk instead.",
+		RemoteNoSession:   "There is no session.",
+		RemoteNoTrial:     "No resolution is on trial.",
+		RemoteTrial:       "Network settings are already being tried.",
+		RemoteLive:        "Only on a kiosk installed to disk.",
+		RemoteNoUpdate:    "There is nothing to install.",
+		RemoteViewed:      "The screen is already being viewed: %s",
+		RemoteShutOut:     "That would shut you out: %s is in none of the networks.",
 	},
 	LangTR: {
 		HostsFound:     "%d sunucu bulundu",
@@ -615,6 +692,41 @@ var catalogues = map[Lang]*catalogue{
 		ButtonApply:         "Uygula",
 		ButtonKeep:          "Kalsın",
 		ButtonRevert:        "Geri al",
+
+		SoundTitle:      "Ses çıkışı",
+		SoundNote:       "Hoparlörden ses gelene kadar çıkışları tek tek test edin, sonra ses geleni kaydedin. Sonraki bağlantıdan itibaren o kullanılır.",
+		SoundNone:       "Ses donanımı bulunamadı.",
+		SoundAuto:       "Otomatik",
+		SoundMonitor:    "hoparlörlü monitör",
+		SoundPlugged:    "Fiş takılı: %s",
+		SoundNoPlug:     "Ses yuvalarında takılı fiş algılanmadı.",
+		SoundTesting:    "Test sesi çalınıyor...",
+		SoundTested:     "Test sesi gönderildi. Duymadıysanız sıradaki çıkışı deneyin.",
+		SoundFailed:     "Test sesi çalınamadı: %s",
+		ButtonTest:      "Test sesi",
+		ButtonKeepSound: "Kaydet",
+
+		BadgeNoAddr:       "yok",
+		BadgeStatic:       "sabit",
+		PanelErrCurrent:   "Şimdiki parola yanlış.",
+		PanelErrUser:      "Kullanıcı adı: küçük harf, rakam, - ve _; harfle başlar.",
+		PanelErrPassword:  "Parola en az %d karakter olmalı.",
+		PanelErrAllow:     "Ağlar 192.168.1.0/24 gibi yazılır.",
+		PanelErrPort:      "Portlar 1-65535 arasında iki ayrı sayı olmalı ve kioskun kendi kullandığı bir port olmamalı.",
+		ViewWatched:       "Ekranınız görüntüleniyor",
+		ViewControlled:    "Ekranınız görüntüleniyor ve yönetiliyor",
+		RemoteBad:         "Kiosk bu isteği tanımıyor.",
+		RemoteNoDevice:    "Böyle bir aygıt yok.",
+		RemoteDeviceStuck: "Sürücü aygıtı bırakmıyor. Kiosku yeniden başlatın.",
+		RemoteSoundBusy:   "Ses kartını açık oturum kullanıyor. Önce oturumu kapatın.",
+		RemoteDeviceBusy:  "Bu sürücü kiosk çalışırken yeniden başlatılamaz: ekranı, bir diski ya da başka aygıtları taşıyor. Kiosku yeniden başlatın.",
+		RemoteNoSession:   "Açık oturum yok.",
+		RemoteNoTrial:     "Denenen bir çözünürlük yok.",
+		RemoteTrial:       "Zaten denenen bir ağ ayarı var.",
+		RemoteLive:        "Yalnız diske kurulu kioskta.",
+		RemoteNoUpdate:    "Kurulacak yeni sürüm yok.",
+		RemoteViewed:      "Ekran zaten görüntüleniyor: %s",
+		RemoteShutOut:     "Bu, sizi dışarıda bırakır: %s bu ağların hiçbirinde değil.",
 	},
 }
 

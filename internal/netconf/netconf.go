@@ -200,6 +200,9 @@ func (c Config) Form() (ip, mask, gw, dns1, dns2 string) {
 	return addr.String(), net.IP(n.Mask).String(), c.Gateway, dns1, dns2
 }
 
+// Try puts c in effect for the next sc-net run, and until the next restart.
+func Try(c Config) error { return writeFile(RunPath, c.Encode()) }
+
 // Save puts c in effect for the next sc-net run and keeps it for the next boot
 // where it can: the data partition of an installed kiosk, else the EFI
 // partition of the USB stick the kiosk runs from. A kiosk booted from a CD has

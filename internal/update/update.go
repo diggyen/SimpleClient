@@ -261,6 +261,10 @@ var (
 	}}
 )
 
+// TLS is the settings a connection to another server of the kiosk's is made
+// with: the same certificates and the same idea of the time.
+func TLS() *tls.Config { return transport.TLSClientConfig.Clone() }
+
 // roots is what the release server's certificate is checked against: the
 // image's CA bundle and the certificates in path, when there are any. nil is
 // the bundle alone.
@@ -299,34 +303,57 @@ type Progress func(done, total int64)
 // Install writes release r into the slot boot is not running from and has the
 // next boot try it. Restarting is left to the caller.
 func Install(ctx context.Context, r Release, boot bootenv.Boot, progress Progress) error {
-	if !boot.Installed() {
-		return errors.New("update: not running from a disk install")
-	}
 	if r.Sum == "" {
 		return ErrNoUpdate
 	}
+	_, err := install(boot, func(dir string) (string, error) {
+		return r.Tag, unpack(ctx, r, dir, progress)
+	})
+	return err
+}
+
+// InstallFile is Install for an update someone sent, size bytes of it, -1 when
+// that is not known. sum is its SHA-256 in hex, or "" when what carried it
+// vouches for it. It returns the version that the update is.
+func InstallFile(ctx context.Context, body io.Reader, size int64, sum string, boot bootenv.Boot, progress Progress) (string, error) {
+	return install(boot, func(dir string) (string, error) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		if err := clearSlot(dir); err != nil {
+			return "", err
+		}
+		return unpackFrom(ctx, cancel, body, size, sum, "", dir, progress)
+	})
+}
+
+// install has fill put a release into the other slot and say which it is.
+func install(boot bootenv.Boot, fill func(dir string) (string, error)) (tag string, err error) {
+	if !boot.Installed() {
+		return "", errors.New("update: not running from a disk install")
+	}
 	env, err := bootenv.Read(boot)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if env["sc_boot"] != boot.Slot {
-		return ErrUnproven
+		return "", ErrUnproven
 	}
 	slot := boot.Other()
 	dev, err := bootenv.SlotDevice(env, slot)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := bootenv.WithMounted(dev, "ext4", func(dir string) error {
-		return unpack(ctx, r, dir, progress)
-	}); err != nil {
+	if err := bootenv.WithMounted(dev, "ext4", func(dir string) (err error) {
+		tag, err = fill(dir)
 		return err
+	}); err != nil {
+		return "", err
 	}
 	if err := bootenv.TryOther(boot); err != nil {
-		return err
+		return "", err
 	}
-	remember(r.Tag, slot)
-	return nil
+	remember(tag, slot)
+	return tag, nil
 }
 
 // An update's files: plain names, at most maxFiles of them, none larger than
@@ -358,10 +385,18 @@ func unpack(ctx context.Context, r Release, dir string, progress Progress) error
 		return err
 	}
 
-	dog := watch(resp.Body, cancel)
+	_, err = unpackFrom(ctx, cancel, resp.Body, resp.ContentLength, r.Sum, r.Tag, dir, progress)
+	return err
+}
+
+// unpackFrom unpacks the update that body is into dir, an empty slot, and
+// returns its version: tag, unless that is "". cancel ends a body that has
+// stopped coming. want is its checksum, "" to go without.
+func unpackFrom(_ context.Context, cancel func(), body io.Reader, size int64, want, tag, dir string, progress Progress) (string, error) {
+	dog := watch(body, cancel)
 	defer dog.stop()
 	sum := sha256.New()
-	in := &counter{r: io.TeeReader(dog, sum), total: resp.ContentLength, progress: progress}
+	in := &counter{r: io.TeeReader(dog, sum), total: size, progress: progress}
 	names, err := extract(tar.NewReader(in), dir)
 	if err == nil {
 		// The blocks that end the archive are part of what the checksum
@@ -372,10 +407,10 @@ func unpack(ctx context.Context, r Release, dir string, progress Progress) error
 	switch {
 	case err != nil && dog.fired():
 		err = ErrStalled
-	case err == nil && hex.EncodeToString(sum.Sum(nil)) != r.Sum:
+	case err == nil && want != "" && hex.EncodeToString(sum.Sum(nil)) != want:
 		err = ErrDamaged
 	case err == nil:
-		err = check(dir, names, r.Tag)
+		tag, err = check(dir, names, tag)
 	}
 	for _, n := range names {
 		if err == nil {
@@ -385,7 +420,7 @@ func unpack(ctx context.Context, r Release, dir string, progress Progress) error
 	if err != nil {
 		clearSlot(dir)
 	}
-	return err
+	return tag, err
 }
 
 // extract writes the files of an update into dir under their partial names,
@@ -445,22 +480,27 @@ func writeFile(path string, r io.Reader) error {
 	return f.Close()
 }
 
-// check makes sure an update is a system slot of release tag: GRUB boots a
-// slot by its slot.cfg, and version says which release it holds.
-func check(dir string, names []string, tag string) error {
+// check makes sure an update is a system slot of release tag, or of any with
+// tag "", and returns which: GRUB boots a slot by its slot.cfg, and version
+// says which release it holds.
+func check(dir string, names []string, tag string) (string, error) {
 	for _, need := range []string{"slot.cfg", "version"} {
 		if !slices.Contains(names, need) {
-			return fmt.Errorf("update: the update has no %s", need)
+			return "", fmt.Errorf("update: the update has no %s", need)
 		}
 	}
 	v, err := os.ReadFile(filepath.Join(dir, "version"+partial))
 	if err != nil {
-		return err
+		return "", err
 	}
-	if got := strings.TrimSpace(string(v)); got != tag {
-		return fmt.Errorf("update: the update is %q, not %s", got, tag)
+	got := strings.TrimSpace(string(v))
+	if tag != "" && got != tag {
+		return "", fmt.Errorf("update: the update is %q, not %s", got, tag)
 	}
-	return nil
+	if got == "" || len(got) > 64 || len(strings.Fields(got)) != 1 {
+		return "", fmt.Errorf("update: %q is no version", got)
+	}
+	return got, nil
 }
 
 // clearSlot empties a slot's file system, but for what mkfs put there.

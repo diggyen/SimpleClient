@@ -12,6 +12,7 @@ dist/
 # documentation that is meant to be read.
 /*.md
 !/README.md
+!/AGENTS.md
 
 # Go
 # vendor/ is committed on purpose: the grdp dependency does not compile on Linux

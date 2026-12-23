@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/diggyen/SimpleClient/internal/i18n"
 	"github.com/diggyen/SimpleClient/internal/inputdev"
 	"github.com/diggyen/SimpleClient/internal/install"
+	"github.com/diggyen/SimpleClient/internal/manage"
 	"github.com/diggyen/SimpleClient/internal/rdp"
 	"github.com/diggyen/SimpleClient/internal/scanner"
 	"github.com/diggyen/SimpleClient/internal/ui"
@@ -31,6 +33,10 @@ import (
 )
 
 func main() {
+	// /sbin/sc-panel is a link to this binary.
+	if filepath.Base(os.Args[0]) == "sc-panel" {
+		os.Exit(manage.CLI(os.Args[1:]))
+	}
 	cfg := config.Load()
 	if cfg.BootGraphics == "splash" {
 		os.Exit(splash(cfg.FBDevice))
@@ -38,6 +44,11 @@ func main() {
 	if cfg.BootGraphics != "" {
 		os.Exit(bootGraphics(cfg.BootGraphics))
 	}
+	// What is logged from here on can be read from the management panel —
+	// except the RDP handshake's, which has the password in it.
+	console := os.Stderr
+	klog := manage.CaptureLog(cfg.RDPDebug)
+	fatal = func(msg string) { fmt.Fprint(console, msg) }
 	// Language and keyboard layout are set together. Picking Türkçe from the
 	// GRUB menu and then finding the keyboard still on a US keymap is the same
 	// surprise as picking it with F2 and finding that, and the boot path used
@@ -137,7 +148,7 @@ func main() {
 	}()
 
 	// Run never returns.
-	ui.Run(fb, input, scan, cfg)
+	ui.Run(fb, input, scan, cfg, klog)
 }
 
 // bootGraphics is /init's half of choosing the display driver; see
@@ -198,9 +209,13 @@ func warnf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "simpleclient: warning: "+format+"\n", args...)
 }
 
+// fatal writes the last words straight to the console: through the log they
+// would not get there before the exit.
+var fatal = func(msg string) { fmt.Fprint(os.Stderr, msg) }
+
 // fatalf reports a startup failure and exits non-zero. init will restart us,
 // so the message needs to say enough to diagnose the loop from the console.
 func fatalf(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "simpleclient: fatal: "+format+"\n", args...)
+	fatal(fmt.Sprintf("simpleclient: fatal: "+format+"\n", args...))
 	os.Exit(1)
 }

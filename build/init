@@ -496,6 +496,41 @@ elif [ -z "$SLOT" ] && EFI_DEV=$(live_dev); then
 fi
 chmod 600 /run/sc-autoconnect 2>/dev/null
 
+# ── Sound output ──────────────────────────────────────────────────────────────
+# The output chosen at the kiosk (F12), kept where the startup server is.
+if [ -f /data/simpleclient/sound ]; then
+    cp /data/simpleclient/sound /run/sc-sound
+elif [ -z "$SLOT" ] && EFI_DEV=$(live_dev); then
+    mkdir -p /run/sc-efi
+    if mount -t vfat -o ro "$EFI_DEV" /run/sc-efi 2>/dev/null; then
+        cp /run/sc-efi/simpleclient/sound /run/sc-sound 2>/dev/null
+        umount /run/sc-efi
+    fi
+fi
+
+# ── Management panel ──────────────────────────────────────────────────────────
+# The panel's account, its certificate and the SSH server's key, kept
+# where the startup server is. sc.panelreset on the kernel command line (press
+# 'e' in the boot menu) goes back to the account every kiosk starts out with.
+case " $(cat /proc/cmdline) " in
+    *" sc.panelreset "*) PANEL_FILES="panel.pem ssh-key"; rm -f /data/simpleclient/panel ;;
+    *) PANEL_FILES="panel panel.pem ssh-key" ;;
+esac
+if [ -n "$SLOT" ]; then
+    for f in $PANEL_FILES; do
+        cp "/data/simpleclient/$f" "/run/sc-$f" 2>/dev/null
+    done
+elif EFI_DEV=$(live_dev); then
+    mkdir -p /run/sc-efi
+    if mount -t vfat -o ro "$EFI_DEV" /run/sc-efi 2>/dev/null; then
+        for f in $PANEL_FILES; do
+            cp "/run/sc-efi/simpleclient/$f" "/run/sc-$f" 2>/dev/null
+        done
+        umount /run/sc-efi
+    fi
+fi
+chmod 600 /run/sc-panel /run/sc-panel.pem /run/sc-ssh-key 2>/dev/null
+
 # ── Kiosk loop ────────────────────────────────────────────────────────────────
 # Restart simpleclient if it exits, so a crash does not leave a blank screen.
 # The splash stays on the screen until the kiosk's first one replaces it.

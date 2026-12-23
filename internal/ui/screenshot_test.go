@@ -322,6 +322,22 @@ func TestScreenshots(t *testing.T) {
 		renderDisplay(b, st)
 	})
 
+	// The kiosk's address in the corner, and the notice of someone viewing.
+	shot("08-turkish-viewed", 1024, 768, func(b *image.RGBA) {
+		renderDiscovery(b, &UIState{Screen: ScreenDiscovery, Hosts: sampleHosts(5), SelectedIdx: 1,
+			Addr: "192.168.1.50", ScanDone: true, ScanProgress: 1, Boot: bootenv.Boot{Slot: "A"}})
+		drawNotice(b, noticeText(true))
+	})
+	shot("08-turkish-sound", 1024, 768, func(b *image.RGBA) {
+		st := &UIState{
+			Screen: ScreenSound, Hosts: sampleHosts(5), SelectedIdx: 1,
+			ScanDone: true, ScanProgress: 1, Boot: bootenv.Boot{Slot: "A"},
+			Sound: SoundState{Outputs: sampleOutputs, Jacks: sampleJacks, Saved: "PCH:0", Sel: 1, Tested: true},
+		}
+		renderDiscovery(b, st)
+		renderSound(b, st)
+	})
+
 	t.Logf("wrote screenshots to %s", dir)
 }
 

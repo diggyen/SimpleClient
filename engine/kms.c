@@ -185,6 +185,9 @@ struct kms {
 	pthread_mutex_t* src_lock;
 	const uint8_t* src;
 	int sstride, sw, sh, ox, oy;
+	/* The notice, over the top of the first display: src_lock. */
+	uint32_t* note;
+	int nw, nh;
 
 	pthread_mutex_t mu; /* guards everything below, and the outputs' damage,
 	                       dirty and pointer state */
@@ -737,10 +740,10 @@ static void fill_black(struct buffer* b, struct rect r)
 		memset(p, 0, n);
 }
 
-/* fill brings a rectangle of a display's buffer up to date from the source,
- * with black where the source does not reach. r is in the display's own
- * coordinates. Called with the source lock held. */
-static void fill(struct output* o, struct buffer* b, struct rect r)
+/* fill_source brings a rectangle of a display's buffer up to date from the
+ * source, with black where the source does not reach. r is in the display's
+ * own coordinates. Called with the source lock held. */
+static void fill_source(struct output* o, struct buffer* b, struct rect r)
 {
 	const struct kms* k = o->k;
 	struct rect s = { k->ox, k->oy, k->ox + k->sw, k->oy + k->sh };
@@ -764,6 +767,24 @@ static void fill(struct output* o, struct buffer* b, struct rect r)
 		src += k->sstride;
 		dst += b->pitch;
 	}
+}
+
+/* fill is fill_source with the notice on top. Every rectangle drawn goes
+ * through here, so nothing the remote desktop draws covers the notice. */
+static void fill(struct output* o, struct buffer* b, struct rect r)
+{
+	const struct kms* k = o->k;
+	fill_source(o, b, r);
+	if (!k->note || o != &k->out[0])
+		return;
+	int x0 = (o->w - k->nw) / 2;
+	struct rect v = rect_clip(r, (struct rect){ x0, 0, x0 + k->nw, k->nh });
+	v = rect_clip(v, (struct rect){ 0, 0, o->w, o->h });
+	if (rect_empty(v))
+		return;
+	for (int y = v.y0; y < v.y1; y++)
+		memcpy(b->map + (size_t)y * b->pitch + (size_t)v.x0 * 4,
+		       k->note + (size_t)y * k->nw + (v.x0 - x0), (size_t)(v.x1 - v.x0) * 4);
 }
 
 /* source_pixel is what the desktop shows at (x, y) without the pointer. */
@@ -1078,6 +1099,19 @@ void kms_damage(struct kms* k, int x, int y, int w, int h)
 	pthread_mutex_unlock(&k->mu);
 }
 
+void kms_notice(struct kms* k, uint32_t* xrgb, int w, int h)
+{
+	pthread_mutex_lock(k->src_lock);
+	free(k->note);
+	k->note = xrgb;
+	k->nw = w;
+	k->nh = h;
+	pthread_mutex_lock(&k->mu);
+	damage_all(k);
+	pthread_mutex_unlock(&k->mu);
+	pthread_mutex_unlock(k->src_lock);
+}
+
 void kms_origin(struct kms* k, int* x, int* y)
 {
 	pthread_mutex_lock(&k->mu);
@@ -1207,6 +1241,7 @@ void kms_close(struct kms* k)
 		close(k->dev[i].fd);
 	}
 	free(k->img);
+	free(k->note);
 	for (int i = 0; i < MAX_OUTPUTS; i++) {
 		pthread_cond_destroy(&k->out[i].cv);
 		pthread_cond_destroy(&k->out[i].flipped);

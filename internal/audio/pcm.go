@@ -224,8 +224,13 @@ func mixerSettings(c mixerControl) [][]string {
 		strings.Contains(c.name, "loopback") || strings.Contains(c.name, "line in")
 	switch {
 	case c.name == "auto-mute mode":
-		// Speakers fall silent when headphones go in, as on any PC.
-		return [][]string{{"Enabled"}}
+		// The built-in speaker falls silent when headphones go in, as on any
+		// PC. A board with a line-out socket too has three settings, and
+		// comes up at the one that silences that socket as well: a headset
+		// left in the front then mutes the speakers plugged in at the back,
+		// with nothing to show why. A board knows one of the two names;
+		// amixer turns the other down.
+		return [][]string{{"Enabled"}, {"Speaker Only"}}
 	case strings.Contains(c.name, "boost"):
 		// A step of microphone boost, not the maximum, which clips.
 		return [][]string{{"1"}}

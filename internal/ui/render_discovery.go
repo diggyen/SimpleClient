@@ -200,7 +200,7 @@ func renderDiscovery(img *image.RGBA, state *UIState) {
 	FillRect(img, l.Screen, ColorBG)
 
 	drawLogo(img, l.Logo)
-	drawLanguageBadge(img, l.Screen)
+	drawBadges(img, state)
 
 	DrawPanel(img, l.Card, ColorPanel, ColorBorder)
 
@@ -220,32 +220,76 @@ func renderDiscovery(img *image.RGBA, state *UIState) {
 	renderKeyHints(img, l, state)
 }
 
-// drawLanguageBadge puts the active language in the top-right corner as a cap,
-// so it looks like the F2-toggled control it is rather than stray text.
-func drawLanguageBadge(img *image.RGBA, screen image.Rectangle) {
-	// Sound output, layout, then language, all as caps; F3 and F2 change the
-	// last two, in the order they sit in the footer.
-	caps := []string{}
-	// Where sound goes, chosen by itself, when there is any sound hardware.
+// What a badge of the server list is.
+const (
+	badgeNone = iota
+	badgeAddr
+	badgeSound
+	badgeKeyboard
+	badgeLanguage
+)
+
+type badge struct {
+	kind int
+	text string
+}
+
+// badges are the caps in the top-right corner: the kiosk's address, sound
+// output, layout, then language; F3 and F2 change the last two, in the order
+// they sit in the footer.
+func badges(state *UIState) []badge {
+	addr := i18n.T(i18n.BadgeNoAddr)
+	if state.Addr != "" {
+		how := "DHCP"
+		if state.AddrStatic {
+			how = i18n.T(i18n.BadgeStatic)
+		}
+		addr = state.Addr + " " + how
+	}
+	out := []badge{{badgeAddr, "IP: " + addr}}
+	// Where sound goes, when there is any sound hardware.
 	if rdp.Audio != nil {
 		if d, ok := rdp.Audio.Sel.Output(); ok {
-			caps = append(caps, i18n.T(i18n.BadgeSound)+": "+d.Label())
+			out = append(out, badge{badgeSound, i18n.T(i18n.BadgeSound) + ": " + d.Label()})
 		}
 	}
-	caps = append(caps,
-		i18n.T(i18n.BadgeKeyboard)+": "+inputdev.CurrentLayout().Label(),
-		i18n.T(i18n.BadgeLanguage)+": "+strings.ToUpper(string(i18n.Current())),
+	return append(out,
+		badge{badgeKeyboard, i18n.T(i18n.BadgeKeyboard) + ": " + inputdev.CurrentLayout().Label()},
+		badge{badgeLanguage, i18n.T(i18n.BadgeLanguage) + ": " + strings.ToUpper(string(i18n.Current()))},
 	)
+}
 
-	total := 0
-	for _, c := range caps {
-		total += TextWidth(c, false) + 10
+// placeBadges is where each of them goes.
+func placeBadges(screen image.Rectangle, all []badge) []image.Rectangle {
+	total := (len(all) - 1) * 6
+	for _, b := range all {
+		total += TextWidth(b.text, false) + 10
 	}
-	total += (len(caps) - 1) * 6
-
 	x := screen.Max.X - padding*3 - total
-	for _, c := range caps {
-		x += DrawKeycap(img, x, padding*2, c) + 6
+	var at []image.Rectangle
+	for _, b := range all {
+		w := TextWidth(b.text, false) + 10
+		at = append(at, image.Rect(x, padding*2, x+w, padding*2+CharH+8))
+		x += w + 6
+	}
+	return at
+}
+
+// badgeAt is which badge is at p.
+func badgeAt(screen image.Rectangle, state *UIState, p image.Point) int {
+	all := badges(state)
+	for i, r := range placeBadges(screen, all) {
+		if p.In(r) {
+			return all[i].kind
+		}
+	}
+	return badgeNone
+}
+
+func drawBadges(img *image.RGBA, state *UIState) {
+	all := badges(state)
+	for i, r := range placeBadges(img.Bounds(), all) {
+		DrawKeycap(img, r.Min.X, r.Min.Y, all[i].text)
 	}
 }
 

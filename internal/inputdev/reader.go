@@ -267,6 +267,35 @@ func (r *Reader) MousePos() (int, int) {
 	return int(atomic.LoadInt64(&r.mouseX)), int(atomic.LoadInt64(&r.mouseY))
 }
 
+// Pointer puts the pointer at (x, y) and Button, Wheel and Key act as a mouse
+// or a keyboard plugged in would: a viewer who has been given control.
+func (r *Reader) Pointer(x, y int) bool {
+	r.Warp(x, y)
+	x, y = r.MousePos()
+	return r.emit(InputEvent{Type: EvMouseMove, MouseX: x, MouseY: y})
+}
+
+// Button presses or releases a mouse button: 1 left, 2 right, 3 middle.
+func (r *Reader) Button(button int, down bool) bool {
+	x, y := r.MousePos()
+	return r.emit(InputEvent{Type: EvMouseButton, Button: button, Pressed: down, MouseX: x, MouseY: y})
+}
+
+// Wheel turns the wheel; positive is away from the user.
+func (r *Reader) Wheel(notches int) bool {
+	x, y := r.MousePos()
+	return r.emit(InputEvent{Type: EvMouseWheel, Wheel: notches, MouseX: x, MouseY: y})
+}
+
+// Key presses or releases the key with a Linux keycode.
+func (r *Reader) Key(code int, down bool) bool {
+	v := int32(keyRelease)
+	if down {
+		v = keyPress
+	}
+	return r.handleKey(code, v)
+}
+
 // CtrlDown reports whether a Ctrl key is currently held (thread-safe).
 func (r *Reader) CtrlDown() bool { return atomic.LoadInt32(&r.ctrlOn) == 1 }
 

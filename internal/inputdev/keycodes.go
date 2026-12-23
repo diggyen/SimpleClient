@@ -32,6 +32,7 @@ const (
 	KeyF9         = 67
 	KeyF10        = 68
 	KeyF11        = 87
+	KeyF12        = 88
 	KeyUp         = 103
 	KeyPageUp     = 104
 	KeyLeft       = 105

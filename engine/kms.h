@@ -70,6 +70,11 @@ void kms_source(struct kms* k, const uint8_t* src, int stride, int w, int h);
  * lock held, after the change. */
 void kms_damage(struct kms* k, int x, int y, int w, int h);
 
+/* kms_notice keeps an image, w x h XRGB8888, over the top middle of the first
+ * display, whatever the session draws there; NULL takes it down. It takes the
+ * memory over, from malloc. Not before kms_start. */
+void kms_notice(struct kms* k, uint32_t* xrgb, int w, int h);
+
 /* kms_origin is where the source's top-left corner is on the screen. */
 void kms_origin(struct kms* k, int* x, int* y);
 

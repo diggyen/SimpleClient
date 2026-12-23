@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"io"
 	"log"
 	"math/rand/v2"
 	"net/url"
@@ -50,6 +51,8 @@ type UpdateState struct {
 	Done, Total int64 // the download, in bytes; Total -1 while unknown
 	Focus       int   // updateFocusMain or updateFocusClose
 	cancel      context.CancelFunc
+	// WhenIdle has the restart into the update wait for the session to end.
+	WhenIdle bool
 }
 
 const (
@@ -73,6 +76,7 @@ func (u *UpdateState) newer() bool {
 var (
 	latestRelease = update.Latest
 	installUpdate = update.Install
+	installFile   = update.InstallFile
 	restart       = func() { _ = exec.Command("sh", "-c", "sync; reboot -f").Start() }
 )
 
@@ -263,9 +267,52 @@ func startUpdate(state *UIState) {
 			return
 		}
 		log.Printf("update: %s is in slot %s; restarting", rel.Tag, boot.Other())
-		u.Phase = UpdateRestart
-		time.AfterFunc(2*time.Second, restart)
+		u.finish(state)
 	}()
+}
+
+// finish restarts into the update that is now in the other slot: at once, or
+// once no one is in a session. Callers must hold state.Mu.
+func (u *UpdateState) finish(state *UIState) {
+	u.Phase = UpdateRestart
+	if u.WhenIdle && (state.Screen == ScreenSession || state.Screen == ScreenConnecting) {
+		log.Printf("update: restarting into it once the session is over")
+		state.updatePending = true
+		return
+	}
+	time.AfterFunc(2*time.Second, restart)
+}
+
+// installSent installs an update sent to the kiosk, and restarts into it. It
+// takes state.Mu itself.
+func installSent(ctx context.Context, state *UIState, body io.Reader, size int64, sum string, whenIdle bool) (string, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	state.Mu.Lock()
+	u, boot := &state.Update, state.Boot
+	if u.Phase != UpdateIdle && u.Phase != UpdateChecking {
+		state.Mu.Unlock()
+		return "", errors.New(i18n.T(i18n.RemoteNoUpdate))
+	}
+	u.Phase, u.Err, u.Done, u.Total, u.cancel, u.WhenIdle = UpdateRunning, "", 0, size, cancel, whenIdle
+	state.Dirty = true
+	state.Mu.Unlock()
+	tag, err := installFile(ctx, body, size, sum, boot, func(done, total int64) {
+		state.Mu.Lock()
+		u.Done, u.Total, state.Dirty = done, total, true
+		state.Mu.Unlock()
+	})
+	state.Mu.Lock()
+	defer state.Mu.Unlock()
+	state.Dirty, u.cancel = true, nil
+	if err != nil {
+		log.Printf("update: %v", err)
+		u.Phase = UpdateIdle
+		return "", errors.New(i18n.Tf(i18n.UpdateFailed, updateReason(err)))
+	}
+	log.Printf("update: %s, sent to the kiosk, is in slot %s", tag, boot.Other())
+	u.finish(state)
+	return tag, nil
 }
 
 // cancelUpdate stops the download; the other slot is left empty. Callers

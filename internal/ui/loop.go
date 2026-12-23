@@ -16,6 +16,7 @@ import (
 	"github.com/diggyen/SimpleClient/internal/framebuffer"
 	"github.com/diggyen/SimpleClient/internal/i18n"
 	"github.com/diggyen/SimpleClient/internal/inputdev"
+	"github.com/diggyen/SimpleClient/internal/manage"
 	"github.com/diggyen/SimpleClient/internal/netconf"
 	"github.com/diggyen/SimpleClient/internal/network"
 	"github.com/diggyen/SimpleClient/internal/rdp"
@@ -31,6 +32,8 @@ type SessionState struct {
 	Writer    *rdp.FrameWriter
 	Connected bool
 	Error     string
+	User      string
+	Since     time.Time
 }
 
 // pointer is the part of the input reader a session needs: the engine can
@@ -48,10 +51,11 @@ type pointer interface {
 // the credential modal mutates the same struct concurrently with this loop.
 // Nothing under the lock performs I/O that can block indefinitely — rdp.New and
 // the RDP frame loop both run outside it — so holding it across a render is safe.
-func Run(fb framebuffer.Device, input *inputdev.Reader, scan domain.Scanner, cfg config.Config) {
+func Run(fb framebuffer.Device, input *inputdev.Reader, scan domain.Scanner, cfg config.Config, klog *manage.Log) {
 	state := &UIState{}
 	if input != nil {
 		state.pointer = input
+		state.inject = input
 	}
 	state.Boot = bootenv.Current()
 	gpus := bootenv.GPUs()
@@ -64,6 +68,11 @@ func Run(fb framebuffer.Device, input *inputdev.Reader, scan domain.Scanner, cfg
 	}
 	startUpdates(state)
 	backBuf := image.NewRGBA(fb.Bounds())
+	state.back = backBuf
+	state.Addr, state.AddrStatic = kioskAddr()
+	if klog != nil {
+		startRemote(state, fb.Bounds(), klog)
+	}
 
 	// The reader starts the pointer at the centre of the screen; mirror that so
 	// the first session starts with its cursor somewhere sensible rather than
@@ -150,7 +159,11 @@ func Run(fb framebuffer.Device, input *inputdev.Reader, scan domain.Scanner, cfg
 		// appears. Behind the network dialogs too: saving them asks for a
 		// new scan, and it is done by the time they are closed.
 		case <-netTicker.C:
+			addr, static := kioskAddr()
 			state.Mu.Lock()
+			if addr != state.Addr || static != state.AddrStatic {
+				state.Addr, state.AddrStatic, state.Dirty = addr, static, true
+			}
 			late := state.Subnet == "" || strings.HasPrefix(state.Subnet, "169.254.")
 			behind := state.Screen == ScreenDiscovery || state.Screen == ScreenNetwork || state.Screen == ScreenWifi
 			if late && behind {
@@ -284,6 +297,10 @@ func handleInput(
 			openDisplay(state, fb.Bounds())
 			return
 		}
+		if ev.KeyCode == inputdev.KeyF12 {
+			openSound(state)
+			return
+		}
 		handleDiscoveryKey(ev, state, scan, ctx, cancelScan, scanCh, maxRows)
 	case ScreenModal:
 		handleModalKey(ev, state, fb, session)
@@ -295,6 +312,8 @@ func handleInput(
 		handlePowerKey(ev, state)
 	case ScreenDisplay:
 		handleDisplayKey(ev, state)
+	case ScreenSound:
+		handleSoundKey(ev, state)
 	case ScreenNetwork:
 		handleNetKey(ev, state)
 	case ScreenWifi:
@@ -325,6 +344,8 @@ func handleWheel(notches int, state *UIState, maxRows int) {
 		if d := &state.Display; !d.Confirm && !d.Going {
 			d.Sel = clampInt(d.Sel-notches, 0, len(d.Choices)-1)
 		}
+	case ScreenSound:
+		state.Sound.move(-notches)
 	}
 }
 
@@ -490,6 +511,11 @@ func handleMouseClick(
 			openDisplay(state, fb.Bounds())
 			return
 		}
+		// The badge that says where sound goes is the way to change it.
+		if badgeAt(fb.Bounds(), state, image.Pt(mx, my)) == badgeSound {
+			openSound(state)
+			return
+		}
 		rowIdx := layoutDiscoveryFor(fb.Bounds(), state.Hosts).rowAt(mx, my)
 		if rowIdx < 0 {
 			return
@@ -578,6 +604,8 @@ func handleMouseClick(
 		handlePowerClick(state, fb.Bounds(), image.Pt(mx, my))
 	case ScreenDisplay:
 		handleDisplayClick(state, fb.Bounds(), image.Pt(mx, my))
+	case ScreenSound:
+		handleSoundClick(state, fb.Bounds(), image.Pt(mx, my))
 	}
 }
 
@@ -599,6 +627,7 @@ func connect(state *UIState, fb framebuffer.Device, session **SessionState) {
 		Password: state.Modal.Fields[fieldPassword],
 		Domain:   state.Modal.domain(),
 	}
+	state.activeUser = creds.Username
 	mode := state.Modal.Auto
 	unattended := state.unattended
 	state.unattended = false
@@ -773,10 +802,19 @@ func runSession(state *UIState, fb framebuffer.Device, session **SessionState, h
 		Client:    client,
 		Writer:    writer,
 		Connected: true,
+		User:      state.activeUser,
+		Since:     time.Now(),
 	}
+	state.active = *session
 	state.Transition(ScreenSession)
 	mx, my := state.MouseX, state.MouseY
 	state.Mu.Unlock()
+
+	defer func() {
+		state.Mu.Lock()
+		state.active = nil
+		state.Mu.Unlock()
+	}()
 
 	if !isBuiltin {
 		// The engine draws the desktop and the pointer itself, at the

@@ -39,10 +39,19 @@ func Render(fb framebuffer.Device, back *image.RGBA, state *UIState, mouseX, mou
 	case ScreenDisplay:
 		renderDiscovery(back, state)
 		renderDisplay(back, state)
+	case ScreenSound:
+		renderDiscovery(back, state)
+		renderSound(back, state)
 	case ScreenSession:
 		// Session screen: RDP frames are written directly to fb; nothing to render here.
 		return
 	}
+
+	// Whoever is at the kiosk is told that someone is looking on.
+	if state.Notice != "" {
+		drawNotice(back, state.Notice)
+	}
+	state.noticeDrawn = state.Notice
 
 	// Draw mouse cursor on top.
 	state.drawnPointer.draw(back, mouseX, mouseY)

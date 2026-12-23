@@ -213,12 +213,51 @@ var headphonesIn = func() bool { return false }
 
 // Output returns the playback endpoint to use, or ok=false when there is none.
 //
-// Automatic choice, in order: a USB headset or speaker (plugging one in is an
+// The one chosen at the kiosk (F12) comes first, while it is there. Automatic
+// choice, in order: a USB headset or speaker (plugging one in is an
 // explicit choice); the analog jack when headphones are in it; a monitor with
 // speakers on HDMI/DisplayPort; the analog output; anything that plays.
 func (s *Selector) Output() (Device, bool) {
+	devs := Scan()
+	if key := Choice(); key != "" {
+		for _, d := range devs {
+			if d.Playback && d.Key() == key {
+				return d, true
+			}
+		}
+		// The output chosen is not there, a USB speaker unplugged: sound
+		// somewhere is better than none.
+	}
+	return pickOutput(devs, headphonesIn())
+}
+
+// Automatic is the endpoint the automatic choice makes, whatever is chosen.
+func (s *Selector) Automatic() (Device, bool) {
 	return pickOutput(Scan(), headphonesIn())
 }
+
+// Outputs lists every endpoint that plays.
+func Outputs() []Device {
+	var out []Device
+	for _, d := range Scan() {
+		if d.Playback {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// Jack is a socket on the board that tells whether something is in it.
+type Jack struct {
+	Name    string // as the kernel names it, e.g. "HDA Intel PCH Line Out"
+	Plugged bool
+}
+
+// readJacks is replaced on Linux by a read of the codec's jack switches.
+var readJacks = func() []Jack { return nil }
+
+// Jacks lists the board's sound output sockets that detect a plug.
+func Jacks() []Jack { return readJacks() }
 
 func pickOutput(devs []Device, phones bool) (Device, bool) {
 	rank := func(d Device) int {

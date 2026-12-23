@@ -540,7 +540,7 @@ func TestRun_DoesNotSpinOnceTheScanIsDone(t *testing.T) {
 
 	// A scanner whose channel is already closed: the state Run settles into
 	// within seconds of boot.
-	go Run(fb, reader, &mockScanner{}, config.Config{})
+	go Run(fb, reader, &mockScanner{}, config.Config{}, nil)
 
 	time.Sleep(200 * time.Millisecond) // let it start and drain
 	start, wall := cpuTime(t), time.Now()

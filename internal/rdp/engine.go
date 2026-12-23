@@ -125,6 +125,11 @@ type Engine struct {
 	session  atomic.Bool // the server has logged the user on (SESSION)
 	rejected atomic.Bool
 
+	// What the engine answers a viewer with; see Snapshot and Notice.
+	shots   chan [4]int
+	notices chan bool
+	viewMu  sync.Mutex
+
 	// The display mode the engine drives: the pointer has to span it, and
 	// it need not be the console's.
 	Width, Height, Refresh int
@@ -164,7 +169,8 @@ func StartEngine(addr string, creds Credentials, devices []string, onPointer fun
 	inR.Close()
 	stW.Close()
 
-	e := &Engine{cmd: cmd, in: inW, done: make(chan struct{})}
+	e := &Engine{cmd: cmd, in: inW, done: make(chan struct{}),
+		shots: make(chan [4]int, 1), notices: make(chan bool, 1)}
 
 	// The connection first, then "start". The password goes down the pipe:
 	// on the command line every process could read it.
@@ -291,6 +297,22 @@ func (e *Engine) watch(r io.ReadCloser, up chan<- error, onPointer func(x, y int
 				x, _ := strconv.Atoi(f[1])
 				y, _ := strconv.Atoi(f[2])
 				onPointer(x, y)
+			}
+		case "SHOT": // SHOT w h x y
+			if len(f) == 5 {
+				var s [4]int
+				for i := range s {
+					s[i], _ = strconv.Atoi(f[i+1])
+				}
+				select {
+				case e.shots <- s:
+				default:
+				}
+			}
+		case "NOTICE":
+			select {
+			case e.notices <- len(f) == 2 && f[1] == "1":
+			default:
 			}
 		case "ERROR": // ERROR class name text...
 			if len(f) >= 2 && f[1] == "display" {

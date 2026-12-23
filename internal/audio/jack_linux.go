@@ -16,32 +16,48 @@ const (
 	eviocgsw8 = 0x8008451b
 )
 
-func init() { headphonesIn = jackPlugged }
-
-// jackPlugged reports whether headphones (or a line-out cable) are in the
-// board's jack. HD Audio codecs expose the jack as an input device whose
-// switch state the kernel keeps current.
-func jackPlugged() bool {
-	data, err := os.ReadFile("/proc/bus/input/devices")
-	if err != nil {
+func init() {
+	readJacks = jacks
+	headphonesIn = func() bool {
+		for _, j := range jacks() {
+			if j.Plugged {
+				return true
+			}
+		}
 		return false
 	}
+}
+
+// jacks reports the board's headphone and line-out sockets and whether
+// something is in them. HD Audio codecs expose each as an input device whose
+// switch state the kernel keeps current.
+func jacks() []Jack {
+	data, err := os.ReadFile("/proc/bus/input/devices")
+	if err != nil {
+		return nil
+	}
+	var out []Jack
 	for _, block := range strings.Split(string(data), "\n\n") {
 		if !strings.Contains(block, "Headphone") && !strings.Contains(block, "Line Out") {
 			continue
 		}
+		var j Jack
 		for _, line := range strings.Split(block, "\n") {
+			if n, ok := strings.CutPrefix(line, "N: Name="); ok {
+				j.Name = strings.Trim(n, "\"")
+			}
 			if !strings.HasPrefix(line, "H: Handlers=") {
 				continue
 			}
 			for _, h := range strings.Fields(strings.TrimPrefix(line, "H: Handlers=")) {
 				if strings.HasPrefix(h, "event") && switchOn("/dev/input/"+h) {
-					return true
+					j.Plugged = true
 				}
 			}
 		}
+		out = append(out, j)
 	}
-	return false
+	return out
 }
 
 func switchOn(path string) bool {

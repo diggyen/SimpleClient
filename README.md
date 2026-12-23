@@ -72,6 +72,7 @@ walks through the causes in order of likelihood.
 | `F5` | Rescan the network |
 | `F2` | Switch language (English ⇄ Türkçe), and the keyboard layout with it |
 | `F3` | Switch keyboard layout on its own (US ⇄ TR-Q ⇄ TR-F) |
+| `F12` | Where sound goes: each output can be tried with a test sound, and the right one kept — also a click on the sound badge in the corner |
 | `F4` | Restart or switch off the kiosk — also a click on its hint. Better than the power button: a kiosk switched off while it starts can lose its GPU's driver. A kiosk in safe graphics for that reason gets *Try driver* here too |
 | `F6` | In the credential dialog: show or hide the domain field |
 | `F7` | Connect to a server by address (`10.0.0.5`, `rdp.example.com:53389`) |
@@ -87,8 +88,8 @@ link-local address and scans that. Each host is listed with the round trip of
 that handshake, graded onto four signal bars, so a link too slow to work as a
 desktop session is visible before you connect to it rather than after.
 
-The two caps in the top-right corner show the active keyboard layout and
-language. Choosing Türkçe — from the boot menu or with `F2` — selects the
+The caps in the top-right corner show the kiosk's address, where sound goes, the
+active keyboard layout and the language. Choosing Türkçe — from the boot menu or with `F2` — selects the
 Turkish Q layout with it; `F3` overrides that if your keyboard says otherwise.
 The layout applies to the credential dialog only: inside a session the raw
 keycode is forwarded and the remote machine applies its own.
@@ -122,6 +123,85 @@ network settings are, and joined at every boot; a password the network refuses
 leaves the kiosk on the network it had. `Del` forgets it. What is kept is the
 key the password makes — the NT hash on an enterprise network — and not the
 password itself, except on a WPA3-only network, whose handshake needs it.
+
+## Remote management
+
+Every kiosk has a management panel of its own, reachable from its network as
+soon as it starts. The defaults:
+
+| | |
+|---|---|
+| Panel | `https://<kiosk address>:1166` |
+| SSH | port `1165`, closed until opened from the panel |
+| User name | `root` |
+| Password | `116501` |
+
+> **Change this password.** Everyone who reads this page knows it, and it leads
+> to a root shell on the kiosk.
+
+The kiosk's address is in the top right corner of its screen. The browser asks
+about the certificate the first time: the kiosk made it itself.
+
+**In the panel:** status, sound output with a test sound, resolution, network,
+updates, detecting displays, sound and the graphics card afresh, restart and
+switching off, ending the session, SSH, the log, the user name, password and
+ports, and the kiosk's screen, to look at or to work with. The kiosk shows a
+notice while its screen is viewed.
+
+**Over SSH:** open it in the panel (*SSH → Aç*, for 15 minutes to 8 hours), then
+
+```sh
+ssh -p 1165 root@<kiosk address>                      # a root shell
+ssh -p 1165 root@<kiosk address> sc-panel status      # or one command
+```
+
+`sc-panel` does what the panel does, the screen aside. It exits with 0 when the
+kiosk did as asked, and otherwise with 1 and the reason on standard error:
+
+```
+sc-panel                       show the panel's account and ports
+sc-panel password              set a new password
+sc-panel user NAME             set the user name
+sc-panel ports PANEL SSH       set the ports
+sc-panel allow [NETWORK...]    set the networks let in besides the kiosk's own
+
+sc-panel status                what the kiosk is doing, all of it, as JSON
+sc-panel log                   the last lines it logged
+sc-panel reboot                restart the machine
+sc-panel poweroff              switch it off; it cannot be switched on from here
+sc-panel restart-kiosk         restart the kiosk's own program; SSH closes with it
+sc-panel disconnect            end the remote desktop session
+sc-panel sound                 list the outputs
+sc-panel sound test [OUTPUT]   play the test sound
+sc-panel sound set [OUTPUT]    use an output from the next session on; none: automatic
+sc-panel display [WxH]         restart at a resolution; none: the display's own
+sc-panel display-keep          keep the resolution being tried
+sc-panel detect                look again for displays, sound and other devices, and list them
+sc-panel drivers               list the devices: driver, whether it works, and why not
+sc-panel drivers -v            the same, with the kernel's last lines on each
+sc-panel drivers restart DEV   restart one's driver, DEV as listed: "pci 0000:00:1f.3"
+sc-panel driver                restart, detecting the graphics card and its driver afresh
+sc-panel update                check for a new release
+sc-panel update install        install it, and restart
+sc-panel update file FILE      install simpleclient-update.tar, - for standard input
+                               (--idle after either: restart once no one is in a session)
+```
+
+**Sending an update** — `simpleclient-update.tar` from a
+[release](https://github.com/diggyen/SimpleClient/releases), or one you built —
+to one kiosk from its panel or over SSH, or to many at once:
+
+```sh
+ssh -p 1165 root@<kiosk address> sc-panel update file - < simpleclient-update.tar
+server/kiosk-push.sh simpleclient-update.tar 192.168.1.50 192.168.1.51 ...
+```
+
+It goes into the slot the kiosk is not running from; one that does not start
+sends the kiosk back to the version it had.
+
+Only the kiosk's own network is let in until others are added, and five wrong
+passwords shut an address out for 15 minutes. A forgotten password, the settings
+that go back by themselves, and the rest: [docs/MANAGEMENT.md](docs/MANAGEMENT.md).
 
 ## Install it, update it
 

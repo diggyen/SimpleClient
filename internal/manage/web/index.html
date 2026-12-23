@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SimpleClient</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<form id="login" class="card" hidden>
+  <h1>SimpleClient</h1>
+  <label>Kullanıcı adı<input name="user" autocomplete="username" required></label>
+  <label>Parola<input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary">Giriş</button>
+  <p id="login-msg" class="err" role="alert"></p>
+</form>
+
+<div id="app" hidden>
+  <header>
+    <strong>SimpleClient</strong> <span id="who"></span>
+    <span id="link" class="dot"></span>
+    <button id="logout">Çıkış</button>
+  </header>
+  <p id="default-warn" class="warn" hidden>Varsayılan parola kullanılıyor. Bu parola GitHub'da herkese açık; aşağıdaki “Hesap ve portlar” bölümünden değiştirin.</p>
+  <p id="msg" role="status"></p>
+  <main>
+    <section class="card"><h2>Durum</h2><dl id="info"></dl>
+      <div class="row">
+        <button data-cmd="session.disconnect" data-ask="Kullanıcının açık oturum bağlantısı kesilsin mi?" id="b-disc">Oturumu kes</button>
+        <button data-cmd="kiosk.restart" data-ask="Yalnız kiosk programı yeniden başlasın mı? Açık oturum ve SSH kesilir, birkaç saniyede geri gelir.">Kiosk ekranını yenile</button>
+        <button data-cmd="restart" data-ask="Kiosk yeniden başlatılsın mı? Açık oturum kesilir.">Yeniden başlat</button>
+        <button data-cmd="poweroff" data-ask="Kiosk kapatılsın mı? Uzaktan geri açılamaz." class="danger">Kapat</button>
+      </div></section>
+
+    <section class="card"><h2>Ses</h2><p id="jacks"></p><div id="outputs"></div>
+      <p class="note">Kaydedilen çıkış bir sonraki bağlantıda kullanılır. Oturum açıkken test sesi "meşgul" diyebilir.</p></section>
+
+    <section class="card"><h2>Ekran</h2><p id="disp"></p>
+      <div class="row"><select id="mode"></select><button id="b-mode">Uygula</button>
+        <button id="b-keep" class="primary" hidden>Bu çözünürlük kalsın</button>
+</div>
+      <div class="row"><button id="b-detect">Donanımı yeniden algıla</button>
+        <button data-cmd="graphics.retry" data-ask="Kiosk, ekran kartını ve sürücüsünü baştan algılamak için yeniden başlasın mı? Açık oturum kesilir.">Ekran kartını yeniden algıla</button></div>
+      <pre id="hw" hidden></pre>
+      <p class="note">Kiosk yeni çözünürlükle yeniden başlar. 2 dakika içinde “kalsın” denmezse eskisine döner.</p></section>
+
+    <section class="card"><h2>Ağ</h2><p id="net"></p>
+      <form id="netform">
+        <label class="inline"><input type="radio" name="mode" value="dhcp"> DHCP</label>
+        <label class="inline"><input type="radio" name="mode" value="static"> Sabit</label>
+        <div id="static-fields">
+        <label>Adres<input name="address"></label><label>Alt ağ maskesi<input name="mask"></label>
+        <label>Ağ geçidi<input name="gateway"></label><label>DNS<input name="dns"></label></div>
+        <button>Uygula</button>
+      </form>
+      <p class="note">Panele yeni adresten 3 dakika içinde girilmezse eski ayara dönülür.</p></section>
+
+    <section class="card"><h2>Güncelleme</h2><p id="upd"></p>
+      <div class="row"><button data-cmd="update.check">Denetle</button>
+        <button id="b-upd" class="primary" hidden>Güncelle</button></div>
+      <form id="updform"><label>Güncelleme dosyası gönder (simpleclient-update.tar)<input name="file" type="file" accept=".tar" required></label>
+        <button>Gönder ve kur</button></form>
+      <label class="inline"><input type="checkbox" id="idle" checked> Yeniden başlatmak için oturumun bitmesini bekle</label>
+      <p class="note">Yeni sürüm açılmazsa kiosk kendiliğinden eski sürüme döner.</p></section>
+
+    <section class="card"><h2>SSH</h2><p id="ssh"></p>
+      <div class="row"><select id="minutes"><option value="15">15 dakika</option><option value="60" selected>1 saat</option><option value="240">4 saat</option><option value="480">8 saat</option></select>
+        <button id="b-ssh">Aç</button><button data-cmd="ssh.close" id="b-sshc">Kapat</button></div></section>
+
+    <section class="card wide"><h2>Uzaktan ekran</h2>
+      <div class="row"><button id="b-view">İzle</button><button id="b-ctl">İzle ve yönet</button><button id="b-stop" hidden>Bitir</button>
+        <button id="b-full" hidden>Tam ekran</button><button id="b-cad" hidden>Ctrl+Alt+Del</button></div>
+      <p class="note">İzlendiği sürece kioskun ekranında “Ekranınız görüntüleniyor” yazar.</p>
+      <p id="vstat"></p>
+      <div id="stage" hidden><canvas id="cv" tabindex="0"></canvas><i id="ptr" hidden></i></div></section>
+
+    <section class="card"><h2>Hesap ve portlar</h2>
+      <form id="accform">
+        <label>Şimdiki parola<input name="current" type="password" autocomplete="current-password" required></label>
+        <label>Kullanıcı adı<input name="user" autocomplete="username" required></label>
+        <label>Yeni parola<input name="password" type="password" autocomplete="new-password" required></label>
+        <label>Yeni parola (tekrar)<input name="again" type="password" autocomplete="new-password" required></label>
+        <button>Hesabı değiştir</button>
+      </form>
+      <form id="portform">
+        <label>Şimdiki parola<input name="current" type="password" autocomplete="current-password" required></label>
+        <label>Panel portu<input name="panel" type="number" min="1" max="65535" required></label>
+        <label>SSH portu<input name="ssh" type="number" min="1" max="65535" required></label>
+        <button>Portları değiştir</button>
+      </form>
+      <form id="allowform">
+        <label>İzinli ek ağlar<input name="allow" placeholder="192.168.1.0/24"></label>
+        <button>Kaydet</button>
+      </form>
+      <p class="note">Kioskun kendi ağı her zaman izinlidir. Panel ve SSH aynı hesabı kullanır.</p></section>
+
+    <section class="card wide"><h2>Aygıtlar ve sürücüler</h2>
+      <div class="row"><button id="b-drv">Listele</button></div>
+      <div id="drivers"></div></section>
+
+    <section class="card wide"><h2>Günlük</h2><div class="row"><button id="b-log">Göster</button></div><pre id="log" hidden></pre></section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

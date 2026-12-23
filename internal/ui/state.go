@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image"
 	"sync"
 	"time"
 
@@ -24,6 +25,7 @@ const (
 	ScreenUpdate                   // Software update, on a disk install
 	ScreenPower                    // Restart or switch off the kiosk (F4)
 	ScreenDisplay                  // The resolution (F11), or whether to keep one being tried
+	ScreenSound                    // Where sound goes (F12)
 )
 
 // ModalState holds the state of the connection dialog.
@@ -141,9 +143,28 @@ type UIState struct {
 	Update     UpdateState
 	Power      PowerState
 	Display    DisplayState
+	Sound      SoundState
+
+	// inject is the input reader, for a viewer with control. active is the session
+	// under way, activeUser whose it is to be. Notice is said at the top of
+	// the screen while someone views it from the panel; noticeDrawn is the
+	// one Render last drew, into back.
+	inject      injector
+	active      *SessionState
+	activeUser  string
+	Notice      string
+	noticeDrawn string
+	back        *image.RGBA
+
+	// Addr is the kiosk's address, "" without one, and AddrStatic whether it
+	// was set here rather than handed out by DHCP.
+	Addr       string
+	AddrStatic bool
 	// driverPending is a restart RestartForDriver asked for, waiting for the
 	// kiosk to be idle.
 	driverPending bool
+	// updatePending is the restart into an update, waiting for the same.
+	updatePending bool
 	// lastClick is when the server list was last clicked, on lastClickRow,
 	// for a second click to make a double click of.
 	lastClick    time.Time
@@ -311,7 +332,7 @@ func (s *UIState) Transition(to Screen) {
 	// or the startup server's dialog or countdown. One that drops is
 	// reconnected, with the connecting screen up meanwhile.
 	allowed := map[Screen][]Screen{
-		ScreenDiscovery:  {ScreenModal, ScreenInstall, ScreenUpdate, ScreenNetwork, ScreenAuto, ScreenPower, ScreenDisplay},
+		ScreenDiscovery:  {ScreenModal, ScreenInstall, ScreenUpdate, ScreenNetwork, ScreenAuto, ScreenPower, ScreenDisplay, ScreenSound},
 		ScreenModal:      {ScreenDiscovery, ScreenConnecting},
 		ScreenConnecting: {ScreenSession, ScreenModal, ScreenAuto},
 		ScreenSession:    {ScreenDiscovery, ScreenConnecting, ScreenModal, ScreenAuto},
