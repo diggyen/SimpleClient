@@ -18,6 +18,7 @@ import (
 	"github.com/diggyen/SimpleClient/internal/i18n"
 	"github.com/diggyen/SimpleClient/internal/manage"
 	"github.com/diggyen/SimpleClient/internal/netconf"
+	"github.com/diggyen/SimpleClient/internal/rdp"
 	"github.com/diggyen/SimpleClient/internal/version"
 )
 
@@ -217,6 +218,12 @@ func (r *remote) Input(v *manage.Visitor, raw json.RawMessage) {
 	}
 }
 
+func (r *remote) inSession() bool {
+	r.state.Mu.Lock()
+	defer r.state.Mu.Unlock()
+	return r.state.active != nil
+}
+
 func (r *remote) installed() bool {
 	r.state.Mu.Lock()
 	defer r.state.Mu.Unlock()
@@ -256,8 +263,18 @@ func (r *remote) Command(ctx context.Context, v *manage.Visitor, name string, ra
 		return nil, func() { time.AfterFunc(powerDelay, powerOff) }, nil
 	case "graphics.retry":
 		s.Mu.Lock()
-		off, boot := s.DriverOff, s.Boot
+		off, safe, boot, cur := s.DriverOff, s.SafeGfx, s.Boot, s.active
 		s.Mu.Unlock()
+		if safe {
+			// Nothing has the card yet: its driver can be loaded here and now,
+			// as /init would. Only the kiosk's program starts over.
+			return nil, func() {
+				if cur != nil {
+					disconnect(s, cur)
+				}
+				go loadGraphics(boot)
+			}, nil
+		}
 		// Left on the firmware framebuffer, the next boot has to be told to
 		// try; otherwise every boot looks for the card and its driver.
 		if off {
@@ -302,13 +319,16 @@ func (r *remote) Command(ctx context.Context, v *manage.Visitor, name string, ra
 		if !ok {
 			return nil, nil, msg(i18n.SoundNone)
 		}
-		return nil, nil, soundTest(d)
+		return nil, nil, rdp.WithSoundCard(r.inSession(), func() error { return soundTest(d) })
 	case "sound.set":
 		if _, ok := findOutput(a.Key); a.Key != "" && !ok {
 			return nil, nil, msg(i18n.SoundNone)
 		}
-		_, err := soundSave(a.Key, r.installed())
-		return nil, nil, err
+		installed := r.installed()
+		return nil, nil, rdp.WithSoundCard(r.inSession(), func() error {
+			_, err := soundSave(a.Key, installed)
+			return err
+		})
 
 	case "display.set":
 		return r.setDisplay(a.Mode)

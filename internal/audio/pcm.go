@@ -159,6 +159,14 @@ var (
 	mixerDone = map[string]bool{}
 )
 
+// ForgetMixers has every card's mixer set up anew the next time it is used: a
+// driver that was restarted has it back at zero.
+func ForgetMixers() {
+	mixerMu.Lock()
+	defer mixerMu.Unlock()
+	clear(mixerDone)
+}
+
 // PrepareMixer sets a card's mixer up as playing or recording through the
 // kiosk does, for a player that opens the card itself: the session engine.
 func PrepareMixer(card int) { ensureMixer(card) }

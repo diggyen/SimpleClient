@@ -33,14 +33,14 @@
       </div></section>
 
     <section class="card"><h2>Ses</h2><p id="jacks"></p><div id="outputs"></div>
-      <p class="note">Kaydedilen çıkış bir sonraki bağlantıda kullanılır. Oturum açıkken test sesi "meşgul" diyebilir.</p></section>
+      <p class="note">Kaydedilen çıkış hemen kullanılır, açık oturum kesilmez. Test sırasında oturumun sesi kısa süre durur.</p></section>
 
     <section class="card"><h2>Ekran</h2><p id="disp"></p>
       <div class="row"><select id="mode"></select><button id="b-mode">Uygula</button>
         <button id="b-keep" class="primary" hidden>Bu çözünürlük kalsın</button>
 </div>
       <div class="row"><button id="b-detect">Donanımı yeniden algıla</button>
-        <button data-cmd="graphics.retry" data-ask="Kiosk, ekran kartını ve sürücüsünü baştan algılamak için yeniden başlasın mı? Açık oturum kesilir.">Ekran kartını yeniden algıla</button></div>
+        <button data-cmd="graphics.retry" data-ask="Ekran kartı ve sürücüsü baştan algılansın mı? Açık oturum kesilir. Güvenli grafikte yalnız kiosk programı, değilse kiosk yeniden başlar.">Ekran kartını yeniden algıla</button></div>
       <pre id="hw" hidden></pre>
       <p class="note">Kiosk yeni çözünürlükle yeniden başlar. 2 dakika içinde “kalsın” denmezse eskisine döner.</p></section>
 

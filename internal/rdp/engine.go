@@ -237,6 +237,41 @@ func engineArgs(addr string, creds Credentials, devices []string) []string {
 	return args
 }
 
+// holdPath asks the session engine to let go of the sound card for as long as
+// it is there (build/patches/freerdp/0007).
+var holdPath = "/run/sc-sound-hold"
+
+// soundMu keeps two holds from running into each other.
+var soundMu sync.Mutex
+
+// WithSoundCard runs fn while no session has the sound card open, and has the
+// session go on on the output that is chosen by then. With no session it only
+// runs fn.
+func WithSoundCard(session bool, fn func() error) error {
+	soundMu.Lock()
+	defer soundMu.Unlock()
+	if !session {
+		return fn()
+	}
+	if err := os.WriteFile(holdPath, nil, 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(holdPath)
+	time.Sleep(400 * time.Millisecond) // the engine looks every 100
+	err := fn()
+	if Audio != nil {
+		out, haveOut := Audio.Sel.Output()
+		in, haveIn := Audio.Sel.Input()
+		if haveOut || haveIn {
+			err = errors.Join(err, writeALSAConf(out, haveOut, in, haveIn))
+		}
+		if haveOut {
+			audio.PrepareMixer(out.Card)
+		}
+	}
+	return err
+}
+
 // writeALSAConf points ALSA's default playback and capture devices at the
 // chosen endpoints, through plug so any rate and format the server sends is
 // converted to what the hardware takes.

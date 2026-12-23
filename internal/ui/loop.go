@@ -61,6 +61,9 @@ func Run(fb framebuffer.Device, input *inputdev.Reader, scan domain.Scanner, cfg
 	gpus := bootenv.GPUs()
 	state.SafeGfx = state.Boot.SafeGraphics(gpus)
 	state.DriverOff = state.Boot.LeftSafe(gpus)
+	if graphicsLoaded() {
+		state.SafeGfx, state.DriverOff = false, false
+	}
 	state.CanInstall = !state.Boot.Installed()
 	if state.Boot.Installed() {
 		state.SavePath = savedPath

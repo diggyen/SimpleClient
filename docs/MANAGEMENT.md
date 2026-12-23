@@ -72,14 +72,15 @@ sc-panel restart-kiosk         restart the kiosk's own program; SSH closes with 
 sc-panel disconnect            end the remote desktop session
 sc-panel sound                 list the outputs
 sc-panel sound test [OUTPUT]   play the test sound
-sc-panel sound set [OUTPUT]    use an output from the next session on; none: automatic
+sc-panel sound set [OUTPUT]    use an output from now on, in a session too; none: automatic
 sc-panel display [WxH]         restart at a resolution; none: the display's own
 sc-panel display-keep          keep the resolution being tried
 sc-panel detect                look again for displays, sound and other devices, and list them
 sc-panel drivers               list the devices: driver, whether it works, and why not
 sc-panel drivers -v            the same, with the kernel's last lines on each
 sc-panel drivers restart DEV   restart one's driver, DEV as listed: "pci 0000:00:1f.3"
-sc-panel driver                restart, detecting the graphics card and its driver afresh
+sc-panel driver                load the graphics card's driver when in safe graphics, which
+                               ends the session; otherwise restart to detect the card afresh
 sc-panel update                check for a new release
 sc-panel update install        install it, and restart
 sc-panel update file FILE      install simpleclient-update.tar, - for standard input

@@ -269,7 +269,6 @@ const (
 	RemoteNoDevice
 	RemoteDeviceBusy
 	RemoteDeviceStuck
-	RemoteSoundBusy
 	RemoteNoTrial
 	RemoteTrial
 	RemoteLive
@@ -472,7 +471,7 @@ var catalogues = map[Lang]*catalogue{
 		ButtonRevert:        "Go back",
 
 		SoundTitle:      "Sound output",
-		SoundNote:       "Play the test sound on each output until the speaker is heard, then save that one. Sessions use it from the next connection on.",
+		SoundNote:       "Play the test sound on each output until the speaker is heard, then save that one. A session goes on on it at once.",
 		SoundNone:       "No sound hardware was found.",
 		SoundAuto:       "Automatic",
 		SoundMonitor:    "monitor with speakers",
@@ -496,7 +495,6 @@ var catalogues = map[Lang]*catalogue{
 		RemoteBad:         "The kiosk does not know this request.",
 		RemoteNoDevice:    "There is no such device.",
 		RemoteDeviceStuck: "The driver does not let go of the device. Restart the kiosk.",
-		RemoteSoundBusy:   "The session has the sound card open. End the session first.",
 		RemoteDeviceBusy:  "This driver cannot be restarted while the kiosk runs: it has the screen, a disk or other devices. Restart the kiosk instead.",
 		RemoteNoSession:   "There is no session.",
 		RemoteNoTrial:     "No resolution is on trial.",
@@ -694,7 +692,7 @@ var catalogues = map[Lang]*catalogue{
 		ButtonRevert:        "Geri al",
 
 		SoundTitle:      "Ses çıkışı",
-		SoundNote:       "Hoparlörden ses gelene kadar çıkışları tek tek test edin, sonra ses geleni kaydedin. Sonraki bağlantıdan itibaren o kullanılır.",
+		SoundNote:       "Hoparlörden ses gelene kadar çıkışları tek tek test edin, sonra ses geleni kaydedin. Kaydedilen çıkış hemen kullanılır.",
 		SoundNone:       "Ses donanımı bulunamadı.",
 		SoundAuto:       "Otomatik",
 		SoundMonitor:    "hoparlörlü monitör",
@@ -718,7 +716,6 @@ var catalogues = map[Lang]*catalogue{
 		RemoteBad:         "Kiosk bu isteği tanımıyor.",
 		RemoteNoDevice:    "Böyle bir aygıt yok.",
 		RemoteDeviceStuck: "Sürücü aygıtı bırakmıyor. Kiosku yeniden başlatın.",
-		RemoteSoundBusy:   "Ses kartını açık oturum kullanıyor. Önce oturumu kapatın.",
 		RemoteDeviceBusy:  "Bu sürücü kiosk çalışırken yeniden başlatılamaz: ekranı, bir diski ya da başka aygıtları taşıyor. Kiosku yeniden başlatın.",
 		RemoteNoSession:   "Açık oturum yok.",
 		RemoteNoTrial:     "Denenen bir çözünürlük yok.",

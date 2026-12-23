@@ -21,8 +21,8 @@ it was changed. SSH is closed until someone opens it in the panel.
 - `display` reverts after 2 minutes unless `display-keep` follows; it restarts
   the kiosk, which closes SSH, so keep the resolution from the panel.
 - No sound: `sc-panel sound` lists outputs and sockets, `sc-panel sound test
-  <output>` plays on one, `sc-panel sound set <output>` keeps it from the next
-  session on.
+  <output>` plays on one, `sc-panel sound set <output>` uses it from now on,
+  without ending the session.
 - 1024x768 on a larger display: `sc-panel detect` shows whether the display has
   an EDID and which driver the graphics card runs; `sc-panel driver` restarts
   to detect the card afresh.

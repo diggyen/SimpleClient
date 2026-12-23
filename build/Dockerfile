@@ -247,6 +247,9 @@ RUN set -e; mkdir -p /src; cd /src; \
 #   0006  H.264 on the GPU: a driver that lists YUV420P among the formats it
 #         hands pictures back in, and then fails to, hands them back in its
 #         own and swscale converts them, where FreeRDP lost every frame.
+#   0007  Sound: the session lets go of the card when the kiosk asks for it, and
+#         takes it up again, so that another output or a restarted driver does
+#         not cost the session. A card that went away is opened anew.
 COPY build/patches/freerdp/ /src/freerdp-patches/
 RUN set -e; cd /src; \
     curl -fsSL --retry 5 --retry-all-errors -o freerdp.tar.gz \

@@ -1,0 +1,206 @@
+--- a/channels/rdpsnd/client/alsa/rdpsnd_alsa.c
++++ b/channels/rdpsnd/client/alsa/rdpsnd_alsa.c
+@@ -25,6 +25,8 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <pthread.h>
++#include <unistd.h>
+ 
+ #include <winpr/crt.h>
+ #include <winpr/cmdline.h>
+@@ -55,8 +57,20 @@
+ 
+ 	snd_pcm_uframes_t buffer_size;
+ 	snd_pcm_uframes_t period_size;
++
++	/* The kiosk takes the sound card back for a moment by making HOLD_PATH:
++	 * to restart its driver, or to have the session go on on another output,
++	 * which "default" then is. A thread looks for the file, as nothing calls
++	 * in here while the session is silent. */
++	pthread_mutex_t mu;
++	pthread_t watcher;
++	BOOL watching;
++	volatile BOOL stop;
++	BOOL opened; /* the session has a format, and wants the card */
+ } rdpsndAlsaPlugin;
+ 
++#define HOLD_PATH "/run/sc-sound-hold"
++
+ #define SND_PCM_CHECK(_func, _status)                      \
+ 	do                                                     \
+ 	{                                                      \
+@@ -286,7 +300,7 @@
+ 	}
+ }
+ 
+-static BOOL rdpsnd_alsa_open(rdpsndDevicePlugin* device, const AUDIO_FORMAT* format, UINT32 latency)
++static BOOL rdpsnd_alsa_open_card(rdpsndDevicePlugin* device, const AUDIO_FORMAT* format, UINT32 latency)
+ {
+ 	int mode = 0;
+ 	int status = 0;
+@@ -308,6 +322,57 @@
+ 	return rdpsnd_alsa_set_format(device, format, latency) && rdpsnd_alsa_open_mixer(alsa);
+ }
+ 
++static void* rdpsnd_alsa_watch(void* arg)
++{
++	rdpsndAlsaPlugin* alsa = (rdpsndAlsaPlugin*)arg;
++	while (!alsa->stop)
++	{
++		if (access(HOLD_PATH, F_OK) == 0)
++		{
++			pthread_mutex_lock(&alsa->mu);
++			if (alsa->pcm_handle)
++			{
++				(void)snd_pcm_drop(alsa->pcm_handle);
++				(void)snd_pcm_close(alsa->pcm_handle);
++				alsa->pcm_handle = nullptr;
++			}
++			rdpsnd_alsa_close_mixer(alsa);
++			pthread_mutex_unlock(&alsa->mu);
++		}
++		(void)usleep(100 * 1000);
++	}
++	return nullptr;
++}
++
++/* rdpsnd_alsa_back has the card again after a hold. Called with mu. */
++static BOOL rdpsnd_alsa_back(rdpsndAlsaPlugin* alsa)
++{
++	if (alsa->pcm_handle)
++		return TRUE;
++	if (!alsa->opened || access(HOLD_PATH, F_OK) == 0)
++		return FALSE;
++	/* alsa-lib reads its configuration once, and looks again only at its own
++	 * file, not at /etc/asound.conf, which says what "default" is. */
++	(void)snd_config_update_free_global();
++	const AUDIO_FORMAT format = alsa->aformat;
++	if (rdpsnd_alsa_open_card(&alsa->device, &format, alsa->latency))
++		return TRUE;
++	rdpsnd_alsa_pcm_close(alsa);
++	return FALSE;
++}
++
++static BOOL rdpsnd_alsa_open(rdpsndDevicePlugin* device, const AUDIO_FORMAT* format, UINT32 latency)
++{
++	rdpsndAlsaPlugin* alsa = (rdpsndAlsaPlugin*)device;
++	pthread_mutex_lock(&alsa->mu);
++	if (!alsa->watching)
++		alsa->watching = pthread_create(&alsa->watcher, nullptr, rdpsnd_alsa_watch, alsa) == 0;
++	const BOOL rc = rdpsnd_alsa_open_card(device, format, latency);
++	alsa->opened = rc;
++	pthread_mutex_unlock(&alsa->mu);
++	return rc;
++}
++
+ static void rdpsnd_alsa_close(rdpsndDevicePlugin* device)
+ {
+ 	rdpsndAlsaPlugin* alsa = (rdpsndAlsaPlugin*)device;
+@@ -315,12 +380,18 @@
+ 	if (!alsa)
+ 		return;
+ 
++	pthread_mutex_lock(&alsa->mu);
+ 	rdpsnd_alsa_close_mixer(alsa);
++	pthread_mutex_unlock(&alsa->mu);
+ }
+ 
+ static void rdpsnd_alsa_free(rdpsndDevicePlugin* device)
+ {
+ 	rdpsndAlsaPlugin* alsa = (rdpsndAlsaPlugin*)device;
++	alsa->stop = TRUE;
++	if (alsa->watching)
++		(void)pthread_join(alsa->watcher, nullptr);
++	pthread_mutex_destroy(&alsa->mu);
+ 	rdpsnd_alsa_pcm_close(alsa);
+ 	rdpsnd_alsa_close_mixer(alsa);
+ 	free(alsa->device_name);
+@@ -348,7 +419,7 @@
+ 	return FALSE;
+ }
+ 
+-static UINT32 rdpsnd_alsa_get_volume(rdpsndDevicePlugin* device)
++static UINT32 rdpsnd_alsa_get_volume_locked(rdpsndDevicePlugin* device)
+ {
+ 	long volume_min = 0;
+ 	long volume_max = 0;
+@@ -381,7 +452,16 @@
+ 	return (dwVolumeLeft << 16) | dwVolumeRight;
+ }
+ 
+-static BOOL rdpsnd_alsa_set_volume(rdpsndDevicePlugin* device, UINT32 value)
++static UINT32 rdpsnd_alsa_get_volume(rdpsndDevicePlugin* device)
++{
++	rdpsndAlsaPlugin* alsa = (rdpsndAlsaPlugin*)device;
++	pthread_mutex_lock(&alsa->mu);
++	const UINT32 rc = access(HOLD_PATH, F_OK) == 0 ? 0 : rdpsnd_alsa_get_volume_locked(device);
++	pthread_mutex_unlock(&alsa->mu);
++	return rc;
++}
++
++static BOOL rdpsnd_alsa_set_volume_locked(rdpsndDevicePlugin* device, UINT32 value)
+ {
+ 	long left = 0;
+ 	long right = 0;
+@@ -420,7 +500,16 @@
+ 	return TRUE;
+ }
+ 
+-static UINT rdpsnd_alsa_play(rdpsndDevicePlugin* device, const BYTE* data, size_t size)
++static BOOL rdpsnd_alsa_set_volume(rdpsndDevicePlugin* device, UINT32 value)
++{
++	rdpsndAlsaPlugin* alsa = (rdpsndAlsaPlugin*)device;
++	pthread_mutex_lock(&alsa->mu);
++	const BOOL rc = access(HOLD_PATH, F_OK) == 0 || rdpsnd_alsa_set_volume_locked(device, value);
++	pthread_mutex_unlock(&alsa->mu);
++	return rc;
++}
++
++static UINT rdpsnd_alsa_play_locked(rdpsndDevicePlugin* device, const BYTE* data, size_t size)
+ {
+ 	UINT latency = 0;
+ 	size_t offset = 0;
+@@ -442,9 +531,13 @@
+ 		if (status < 0)
+ 		{
+ 			WLog_ERR(TAG, "status: %ld\n", status);
+-			rdpsnd_alsa_close(device);
+-			rdpsnd_alsa_open(device, nullptr, alsa->latency);
+-			break;
++			/* The card is gone, or its driver restarted: opened anew, not
++			 * only its mixer, or a card unplugged for a moment stays silent
++			 * for the rest of the session. */
++			rdpsnd_alsa_close_mixer(alsa);
++			(void)snd_pcm_close(alsa->pcm_handle);
++			alsa->pcm_handle = nullptr;
++			return alsa->latency;
+ 		}
+ 
+ 		offset += WINPR_ASSERTING_INT_CAST(size_t, status) * frame_size;
+@@ -462,6 +555,17 @@
+ 	return latency + alsa->latency;
+ }
+ 
++static UINT rdpsnd_alsa_play(rdpsndDevicePlugin* device, const BYTE* data, size_t size)
++{
++	UINT latency = 0;
++	rdpsndAlsaPlugin* alsa = (rdpsndAlsaPlugin*)device;
++	pthread_mutex_lock(&alsa->mu);
++	if (rdpsnd_alsa_back(alsa))
++		latency = rdpsnd_alsa_play_locked(device, data, size);
++	pthread_mutex_unlock(&alsa->mu);
++	return latency;
++}
++
+ /**
+  * Function description
+  *
+@@ -527,6 +631,7 @@
+ 		return CHANNEL_RC_NO_MEMORY;
+ 	}
+ 
++	(void)pthread_mutex_init(&alsa->mu, nullptr);
+ 	alsa->device.Open = rdpsnd_alsa_open;
+ 	alsa->device.FormatSupported = rdpsnd_alsa_format_supported;
+ 	alsa->device.GetVolume = rdpsnd_alsa_get_volume;

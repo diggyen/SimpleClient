@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/diggyen/SimpleClient/internal/audio"
 	"github.com/diggyen/SimpleClient/internal/i18n"
+	"github.com/diggyen/SimpleClient/internal/rdp"
 )
 
 // What the kernel says; tests replace them.
@@ -164,26 +166,18 @@ func restartDriver(id string, safe, session bool) ([]device, error) {
 	if !d.Restart {
 		return nil, msg(i18n.RemoteDeviceBusy)
 	}
-	// The kernel lets go of a sound card only once no one has it open, and a
-	// session has: the write would wait for the session to end.
-	if session && d.Kind == "sound" {
-		return nil, msg(i18n.RemoteSoundBusy)
-	}
 	bus, name, _ := strings.Cut(id, " ")
-	dir := filepath.Join(sysRoot, "bus", bus, "devices", name)
+	restart := func() error { return restartDevice(bus, name, d.Driver) }
 	var err error
-	if bus == "usb" {
-		err = poke(filepath.Join(dir, "authorized"), "0")
-		time.Sleep(driverPause)
-		err = errors.Join(err, poke(filepath.Join(dir, "authorized"), "1"))
+	if d.Kind == "sound" {
+		// The kernel lets go of a sound card only once no one has it open.
+		err = rdp.WithSoundCard(session, func() error {
+			defer audio.ForgetMixers()
+			return restart()
+		})
 	} else {
-		drv := filepath.Join(sysRoot, "bus/pci/drivers", d.Driver)
-		if err = poke(filepath.Join(drv, "unbind"), name); err == nil {
-			time.Sleep(driverPause)
-			err = poke(filepath.Join(drv, "bind"), name)
-		}
+		err = restart()
 	}
-	time.Sleep(driverPause)
 	if d.Kind == "network" || d.Kind == "wireless" {
 		// The interface is a new one: address and all.
 		err = errors.Join(err, netApply())
@@ -191,17 +185,33 @@ func restartDriver(id string, safe, session bool) ([]device, error) {
 	return devices(safe), err
 }
 
-var driverPause = time.Second
-
-// poke writes to a file of the kernel's, and does not wait for ever: a driver
-// that will not let go of its device keeps the write.
-func poke(path, what string) error {
+// restartDevice waits for a driver to let go of its device and take it again,
+// but not for ever. One that lets go only later still gets it back.
+func restartDevice(bus, name, driver string) error {
 	done := make(chan error, 1)
-	go func() { done <- os.WriteFile(path, []byte(what), 0o600) }()
+	go func() { done <- rebind(bus, name, driver) }()
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(10 * time.Second):
+	case <-time.After(15 * time.Second):
 		return msg(i18n.RemoteDeviceStuck)
 	}
 }
+
+func rebind(bus, name, driver string) error {
+	put := func(path, what string) error { return os.WriteFile(path, []byte(what), 0o600) }
+	off, on, what := filepath.Join(sysRoot, "bus/pci/drivers", driver, "unbind"), filepath.Join(sysRoot, "bus/pci/drivers", driver, "bind"), [2]string{name, name}
+	if bus == "usb" {
+		off = filepath.Join(sysRoot, "bus/usb/devices", name, "authorized")
+		on, what = off, [2]string{"0", "1"}
+	}
+	if err := put(off, what[0]); err != nil {
+		return err
+	}
+	time.Sleep(driverPause)
+	err := put(on, what[1])
+	time.Sleep(driverPause)
+	return err
+}
+
+var driverPause = time.Second

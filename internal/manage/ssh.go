@@ -79,6 +79,7 @@ func (s *sshServer) open(a Account, d time.Duration) error {
 		return errors.New("1 to 480 minutes")
 	}
 	s.close()
+	killStale()
 	print, err := s.hostKey()
 	if err != nil {
 		return fmt.Errorf("host key: %w", err)
@@ -91,7 +92,7 @@ func (s *sshServer) open(a Account, d time.Duration) error {
 		return err
 	}
 	cmd := exec.Command(sshBin, "-F", "-E", "-m", "-j", "-k", "-T", "3", "-K", "30",
-		"-p", sshInner, "-r", sshKeyRun, "-P", "/run/sc-ssh.pid")
+		"-p", sshInner, "-r", sshKeyRun, "-P", sshPid)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	out, err := cmd.StderrPipe()
 	if err == nil {
@@ -261,6 +262,34 @@ func (s *sshServer) watch(r io.Reader, cmd *exec.Cmd) {
 	}
 	// dropbear has gone: so does the port.
 	s.closeIf(cmd)
+}
+
+// sshPid is where dropbear says which process it is.
+var sshPid = "/run/sc-ssh.pid"
+
+// killStale ends a dropbear left over from a kiosk program that ended without
+// closing it: it has the port the next one needs.
+func killStale() {
+	b, err := os.ReadFile(sshPid)
+	if err != nil {
+		return
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 1 {
+		return
+	}
+	if name, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/comm"); strings.TrimSpace(string(name)) != "dropbear" {
+		return
+	}
+	_ = syscall.Kill(pid, syscall.SIGTERM)
+	for range 20 {
+		if c, err := net.DialTimeout("tcp4", sshInner, time.Second); err != nil {
+			return
+		} else {
+			c.Close()
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // hostKey makes the server's key the first time, and says its fingerprint.

@@ -50,9 +50,6 @@ func TestDevices(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(sysRoot, "bus/pci/drivers/snd_hda_intel/bind")); string(b) != "0000:00:1f.3" {
 		t.Errorf("bound %q", b)
 	}
-	if _, err := restartDriver("pci 0000:00:1f.3", true, true); err == nil {
-		t.Error("the sound card of a session was restarted")
-	}
 	for _, id := range []string{"pci 0000:00:17.0", "pci 0000:00:02.0", "pci ../../x", ""} {
 		if _, err := restartDriver(id, true, false); err == nil {
 			t.Errorf("%q was restarted", id)
