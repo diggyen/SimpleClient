@@ -41,7 +41,7 @@ func certificate(installed bool) (tls.Certificate, error) {
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	// A kiosk's clock can be years behind; see update's tlsTime.
+	// A kiosk's clock can be years behind; see package clock.
 	from := time.Now()
 	if b := version.Built(); from.Before(b) {
 		from = b

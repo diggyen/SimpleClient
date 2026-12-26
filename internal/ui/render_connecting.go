@@ -62,8 +62,8 @@ func drawTrack(img *image.RGBA, cx, y, tick int) {
 	}
 }
 
-// clock is the time the countdown is drawn against; tests fix it.
-var clock = time.Now
+// autoClock is the time the countdown is drawn against; tests fix it.
+var autoClock = time.Now
 
 // renderAuto draws the countdown to logging on to the startup server: the
 // connecting box with the server, the seconds left — or what it is waiting
@@ -88,7 +88,7 @@ func renderAuto(img *image.RGBA, state *UIState) {
 	}
 	centred(r.Min.Y+58, server, ColorText)
 
-	left := int(math.Ceil(state.AutoAt.Sub(clock()).Seconds()))
+	left := int(math.Ceil(state.AutoAt.Sub(autoClock()).Seconds()))
 	if left < 0 {
 		left = 0
 	}

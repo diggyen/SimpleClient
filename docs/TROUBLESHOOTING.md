@@ -339,9 +339,13 @@ The update dialog (`F9` on an installed kiosk) says what stopped it:
 - **The release server is not on HTTPS** — the address in `update-url` starts
   `http://`, or the mirror redirects to one. The kiosk runs what it downloads,
   and takes it over HTTPS only.
-- **certificate ... is not valid** — the machine's clock is far out. A clock
-  that is behind is allowed for; one so far ahead that the certificate has
-  expired is not. Set the date in the firmware setup.
+- **certificate ... is not valid** — the machine's clock is far out, and up
+  to v0.8.1 the kiosk does not correct it: set the date in the firmware setup.
+  Later versions take the time from the network: over NTP (UDP port 123) or,
+  where that is blocked, from the release server itself. If the log says
+  `clock: ... behind` after every power cut, the battery on the mainboard is
+  flat (usually a CR2032). An update sent as a file from the panel or over SSH
+  needs no clock.
 - **This start-up is still being checked** — the boot has to prove itself
   first, 20 seconds after the kiosk is up; until then the other slot is the
   way back, and it is not written over.

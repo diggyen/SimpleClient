@@ -14,6 +14,7 @@ import (
 
 	"github.com/diggyen/SimpleClient/internal/audio"
 	"github.com/diggyen/SimpleClient/internal/bootenv"
+	"github.com/diggyen/SimpleClient/internal/clock"
 	"github.com/diggyen/SimpleClient/internal/display"
 	"github.com/diggyen/SimpleClient/internal/i18n"
 	"github.com/diggyen/SimpleClient/internal/manage"
@@ -131,6 +132,7 @@ func (r *remote) State() map[string]any {
 	for _, j := range soundJacks() {
 		jacks = append(jacks, map[string]any{"name": j.Name, "plugged": j.Plugged})
 	}
+	timeKnown, behind := clock.Status()
 	active := ""
 	if d, ok := (&audio.Selector{}).Output(); ok {
 		active = d.Key()
@@ -169,6 +171,7 @@ func (r *remote) State() map[string]any {
 	}
 	u := &s.Update
 	return map[string]any{
+		"clock":  map[string]any{"known": timeKnown, "wasBehind": int(behind.Seconds())},
 		"screen": screen, "session": session, "viewer": viewer, "ssh": r.srv.SSH(),
 		"display": map[string]any{"now": display.Mode{W: r.screen.Dx(), H: r.screen.Dy()}.String(),
 			"saved": s.Boot.Video, "blind": display.Blind(outs), "choices": choices,

@@ -48,6 +48,7 @@ import (
 	"time"
 
 	"github.com/diggyen/SimpleClient/internal/bootenv"
+	"github.com/diggyen/SimpleClient/internal/clock"
 	"github.com/diggyen/SimpleClient/internal/version"
 )
 
@@ -96,10 +97,16 @@ var (
 	ErrInsecure = errors.New("update: the release server is not HTTPS")
 )
 
+// ensureClock is replaced in tests, which leave the clock alone.
+var ensureClock = clock.Ensure
+
 // Latest asks the release server for its newest release. One without an
 // update comes back with ErrNoUpdate, and its tag.
 func Latest(ctx context.Context) (Release, error) {
 	base := Base()
+	// A clock that is far out fails every certificate: see to it first. When
+	// no one says what time it is, the clock may still be right.
+	_ = ensureClock(ctx, base)
 	tag, err := latestTag(ctx, base)
 	if err != nil {
 		return Release{}, err
@@ -245,7 +252,7 @@ var (
 		ResponseHeaderTimeout: 30 * time.Second,
 		IdleConnTimeout:       60 * time.Second,
 		ForceAttemptHTTP2:     true,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, Time: tlsTime, RootCAs: roots(caPath)},
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, Time: clock.Now, RootCAs: roots(caPath)},
 	}
 	client = &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if req.URL.Scheme != "https" {
@@ -281,19 +288,6 @@ func roots(path string) *x509.CertPool {
 		return nil
 	}
 	return pool
-}
-
-// tlsTime is the time certificates are checked against. The kiosk keeps time
-// only in the machine's clock chip, with no time server to correct it, and
-// one whose battery has gone flat starts up years in the past, where every
-// certificate is not valid yet. A clock earlier than the build itself is
-// wrong, and the build's own date is the better guess.
-func tlsTime() time.Time {
-	now := time.Now()
-	if b := version.Built(); now.Before(b) {
-		return b
-	}
-	return now
 }
 
 // Progress hears how the download goes: done bytes of total, total -1 while

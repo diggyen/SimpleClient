@@ -438,3 +438,8 @@ func TestUnpackKeepsTheSlotWhenTheDownloadDoesNotStart(t *testing.T) {
 		t.Fatalf("slot holds %s", got)
 	}
 }
+
+func TestMain(m *testing.M) {
+	ensureClock = func(context.Context, string) error { return nil }
+	os.Exit(m.Run())
+}

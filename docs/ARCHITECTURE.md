@@ -115,9 +115,14 @@ Everything comes over HTTPS, and a redirect to plain HTTP is refused: over HTTP
 whoever is on the way could replace the update and its checksum alike.
 Certificates are checked against the image's CA bundle, and against the PEM
 certificates in `/data/simpleclient/update-ca.pem` when there is one, for a
-mirror whose certificate is from a CA of its own. The kiosk has no time
-server, and a clock running behind the build's own date is taken to be wrong:
-the build date stands in for it. The update has no signature yet. What it is
+mirror whose certificate is from a CA of its own. They are checked
+against the time `internal/clock` got from the network: a machine whose clock
+battery is flat starts up in the past, where no certificate is valid yet. It
+asks time servers over NTP at start-up, before an update check and daily, and
+takes the `Date` of the release server's answer where NTP does not get out. The
+clock chip is set at once, the system clock once no session is running. The
+answer is not authenticated, so a time before the build's own date is refused,
+and without an answer the build date stands in for an earlier clock. The update has no signature yet. What it is
 checked against comes over HTTPS from the same release, so whoever can publish
 a release of the repository can publish an update. Signing it would take an
 ed25519 key kept offline, out of the repository and CI: its public half built

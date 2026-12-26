@@ -165,7 +165,8 @@ sc-panel user NAME             set the user name
 sc-panel ports PANEL SSH       set the ports
 sc-panel allow [NETWORK...]    set the networks let in besides the kiosk's own
 
-sc-panel status                what the kiosk is doing, all of it, as JSON
+sc-panel status                what the kiosk is doing, all of it, as JSON;
+                               clock.wasBehind is how many seconds behind it started up
 sc-panel log                   the last lines it logged
 sc-panel reboot                restart the machine
 sc-panel poweroff              switch it off; it cannot be switched on from here

@@ -11,6 +11,7 @@ import (
 
 	"github.com/diggyen/SimpleClient/internal/autoconnect"
 	"github.com/diggyen/SimpleClient/internal/bootenv"
+	"github.com/diggyen/SimpleClient/internal/clock"
 	"github.com/diggyen/SimpleClient/internal/config"
 	"github.com/diggyen/SimpleClient/internal/domain"
 	"github.com/diggyen/SimpleClient/internal/framebuffer"
@@ -20,6 +21,7 @@ import (
 	"github.com/diggyen/SimpleClient/internal/netconf"
 	"github.com/diggyen/SimpleClient/internal/network"
 	"github.com/diggyen/SimpleClient/internal/rdp"
+	"github.com/diggyen/SimpleClient/internal/update"
 	"github.com/diggyen/SimpleClient/internal/usb"
 )
 
@@ -70,6 +72,11 @@ func Run(fb framebuffer.Device, input *inputdev.Reader, scan domain.Scanner, cfg
 		state.loadSaved(savedPath)
 	}
 	startUpdates(state)
+	go clock.Run(func() bool {
+		state.Mu.Lock()
+		defer state.Mu.Unlock()
+		return state.active == nil && state.Screen != ScreenConnecting
+	}, update.Base)
 	backBuf := image.NewRGBA(fb.Bounds())
 	state.back = backBuf
 	state.Addr, state.AddrStatic = kioskAddr()

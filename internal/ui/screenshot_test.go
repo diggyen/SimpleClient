@@ -217,8 +217,8 @@ func TestScreenshots(t *testing.T) {
 		renderModal(b, st)
 	})
 	now := time.Date(2026, 10, 19, 9, 0, 0, 0, time.UTC)
-	clock = func() time.Time { return now }
-	t.Cleanup(func() { clock = time.Now })
+	autoClock = func() time.Time { return now }
+	t.Cleanup(func() { autoClock = time.Now })
 	shot("07-startup-countdown", 1280, 800, func(b *image.RGBA) {
 		st := &UIState{
 			Screen: ScreenAuto, Hosts: sampleHosts(5), SelectedIdx: 1,
